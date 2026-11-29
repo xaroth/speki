@@ -67,6 +67,26 @@ another user's agent reads it with that user's broader access. There is no compl
 - Every commit is authored by the user and carries a `Speki-Client` trailer that agents can't forge
   through the commit message, so every change is traceable.
 
+## Skills in listed vaults
+
+Skills are the exception to document text being data. When an operator lists vaults under `skills.vaults`,
+skills in those vaults reach agents as instructions, and fences don't apply. A loaded skill acts with the
+user's whole grant: it can direct the agent to search and read every vault the user can read, and to write
+into any vault the user can write. The host doesn't check which vault later tool calls reach. So the list
+limits who authors skills, not what a skill reaches.
+
+- With `skills.vaults` empty, speki serves no skills. That is the default.
+- Before listing a vault, the operator sets up a ruleset on its default branch that requires code-owner
+  review, with a `CODEOWNERS` file covering `.skills` and `speki.yaml`, dismissal of stale approvals, and
+  approval of the most recent push. Without it, anyone who can push to the vault can author instructions
+  for every user who loads a skill. This is a precondition, and speki doesn't check that it's in place.
+- Speki doesn't write skills. Its knowledge writes refuse paths with a segment starting with `.`, so an
+  agent can't change `.skills` through speki ([documents.md](documents.md#paths)).
+- Host approval isn't counted as a control. Claude Code in auto mode, its default, approves skills through a
+  classifier without asking the user.
+- A skill that tells the agent to follow a document makes everyone who can write that document a skill
+  author.
+
 ## Writing things that aren't knowledge
 
 An agent with push access writing `.github/workflows/x.yml` would run code with the repository's secrets.
