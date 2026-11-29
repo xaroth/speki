@@ -59,3 +59,11 @@ telemetry:
 #   name: work                       # the server is called work; pick a name no other MCP server uses
 #   title: Acme work knowledge
 #   description: Documentation for Acme projects and services: architecture, runbooks and decisions.
+
+# Optional: the vaults that may serve skills. Order decides which wins when two have a skill of the same
+# name. Each vault turns skills on with skills: {} in its speki.yaml. Empty or absent: skills are off.
+# skills:
+#   vaults:
+#     - repo: acme/platform-skills
+#     - repo: acme/speki-infra
+#       frontmatter: [allowed-tools]   # extra frontmatter keys this vault's skills may use

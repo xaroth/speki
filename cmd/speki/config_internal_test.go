@@ -85,6 +85,19 @@ func TestLoadConfig(t *testing.T) {
 		{name: "repeated key", file: "github:\n  private_key_file: a\n  private_key_file: b\n", wantErr: "line 3: private_key_file appears twice"},
 		{name: "key that is no setting name", file: "-: x\n", wantErr: "unknown setting"},
 		{name: "not yaml", file: "listen: [\n", wantErr: "config "},
+		{
+			name: "skills, in order",
+			file: "skills:\n  vaults:\n    - repo: acme/platform-skills\n    - repo: acme/speki-infra\n      frontmatter: [allowed-tools]\n",
+			want: service.Config{Skills: service.Skills{Vaults: []service.SkillVault{
+				{Repo: "acme/platform-skills"},
+				{Repo: "acme/speki-infra", Frontmatter: []string{"allowed-tools"}},
+			}}},
+		},
+		{name: "unknown key in a list entry", file: "skills:\n  vaults:\n    - repo: acme/a\n      frontmater: [x]\n", wantErr: "line 4: unknown setting \"frontmater\""},
+		{name: "repeated key in a list entry", file: "skills:\n  vaults:\n    - repo: acme/a\n      repo: acme/b\n", wantErr: "line 4: repo appears twice"},
+		{name: "file in a list entry", file: "skills:\n  vaults:\n    - repo_file: x\n", wantErr: "line 3: repo_file: files aren't supported in a list"},
+		{name: "anchored list entry", file: "skills:\n  vaults:\n    - &v {repo: acme/a}\n", wantErr: "anchors"},
+		{name: "list from the environment", environ: []string{"SPEKI_SKILLS_VAULTS=acme/a"}, wantErr: "SPEKI_SKILLS_VAULTS"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

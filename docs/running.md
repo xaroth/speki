@@ -291,6 +291,7 @@ read, so a config file baked into an image can be overridden at deploy time.
 | `instance.description` | none | What belongs in this speki, at most 300 characters. Opens the agents' instructions |
 | `sqlite.memory_limit_mib` | `1024` | SQLite's memory limit for the whole process. 128 to 1048576 |
 | `sqlite.query_memory_mib` | `384` | Where agents' SQL queries are stopped. At most 3/4 of the limit |
+| `skills.vaults` | none | The vaults that may serve skills, each a `repo` (`owner/repo`, any case, listed once) with an optional `frontmatter` list of extra keys its skills may use (lower-case letters, digits and dashes). Order decides which vault wins when two have a skill of the same name. Empty: skills are off. File only, no environment variable |
 
 Without `instance`, speki calls itself `speki` and describes itself as the team's knowledge base. Set it when
 people may connect to more than one speki, so their agents know which one to search and where to write.

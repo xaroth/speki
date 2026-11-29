@@ -54,6 +54,7 @@ repositories:
 | `format` | no | `okf` for a vault in the Open Knowledge Format, with the write rules in [okf.md](okf.md). Missing or `speki` means speki's own |
 | `frontmatter.allow` | no | Frontmatter keys agents may set on top of the core fields. At most 50; `created` and `updated` can't be listed. Returned by `guide` |
 | `repositories` | no | The code repositories the vault's knowledge is about. At most 50. See [Repositories](#repositories) |
+| `skills` | no | `skills: {}` turns skills on, for a vault the operator lists in `skills.vaults`. The block has no settings; any key in it, or `skills:` without a value, is an error that turns skills off and leaves the rest of the file in effect |
 
 The length limits keep `guide` readable when a user has many vaults. Speki ignores unknown keys, so a
 newer `speki.yaml` doesn't break an older speki.

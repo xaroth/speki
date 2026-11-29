@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ type Config struct {
 	Telemetry     Telemetry `yaml:"telemetry"`
 	Instance      Instance  `yaml:"instance"`
 	SQLite        SQLite    `yaml:"sqlite"`
+	Skills        Skills    `yaml:"skills"`
 
 	// Version is speki's version, shown to MCP clients. Not configuration: cmd/speki sets it.
 	Version string `yaml:"-"`
@@ -126,6 +128,53 @@ func (i Instance) identity() mcpserver.Identity {
 		Title:       i.Title,
 		Description: i.Description,
 	}
+}
+
+// Skills names the vaults that may serve skills. Empty means skills are off.
+type Skills struct {
+	// Vaults are in order of precedence: when two serve a skill of the same name, the earlier one wins.
+	Vaults []SkillVault `yaml:"vaults"`
+}
+
+// SkillVault is a vault that may serve skills.
+type SkillVault struct {
+	// Repo is the vault's repository, owner/repo, matched case-insensitively.
+	Repo string `yaml:"repo"`
+	// Frontmatter are the keys this vault's skills may use on top of the default ones.
+	Frontmatter []string `yaml:"frontmatter"`
+}
+
+// GitHub's rules for account and repository names, loosened to accept any case.
+var ownerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+var repoPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
+var frontmatterKeyPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+func (s Skills) validate() []error {
+	var errs []error
+	repos := make(map[string]bool, len(s.Vaults))
+	for _, v := range s.Vaults {
+		owner, name, ok := strings.Cut(v.Repo, "/")
+		if !ok || !ownerPattern.MatchString(owner) || !repoPattern.MatchString(name) || name == "." || name == ".." {
+			errs = append(errs, fmt.Errorf("skills.vaults: %q isn't a GitHub repository, owner/repo", v.Repo))
+			continue
+		}
+		repo := strings.ToLower(v.Repo)
+		if repos[repo] {
+			errs = append(errs, fmt.Errorf("skills.vaults: %s is listed twice", v.Repo))
+		}
+		repos[repo] = true
+		keys := make(map[string]bool, len(v.Frontmatter))
+		for _, k := range v.Frontmatter {
+			switch {
+			case !frontmatterKeyPattern.MatchString(k):
+				errs = append(errs, fmt.Errorf("skills.vaults: %s: frontmatter key %q isn't lower-case letters, digits and dashes", v.Repo, k))
+			case keys[k]:
+				errs = append(errs, fmt.Errorf("skills.vaults: %s: frontmatter key %s is listed twice", v.Repo, k))
+			}
+			keys[k] = true
+		}
+	}
+	return errs
 }
 
 // Telemetry configures logging and tracing.
@@ -231,6 +280,7 @@ func (c Config) validate() error {
 		errs = append(errs, errors.New("sqlite.query_memory_mib must be positive and at most 3/4 of sqlite.memory_limit_mib, so searches and index builds keep some"))
 	}
 	errs = append(errs, within("instance.", c.Instance.identity().Validate())...)
+	errs = append(errs, c.Skills.validate()...)
 	_, err := telemetry.ParseLevel(c.Telemetry.LogLevel)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("telemetry.log_level: %w", err))
