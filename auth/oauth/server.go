@@ -20,8 +20,9 @@ import (
 
 // Scopes speki grants.
 const (
-	ScopeRead  = "speki:read"
-	ScopeWrite = "speki:write"
+	ScopeRead   = "speki:read"
+	ScopeWrite  = "speki:write"
+	ScopeSkills = "speki:skills" // only when Config.Skills is set
 )
 
 // Lifetimes of the values speki hands out.
@@ -47,7 +48,9 @@ type Config struct {
 	// SignInDays ends refresh chains this many days after the user signed in. Zero means no limit beyond
 	// the GitHub refresh token's own expiry.
 	SignInDays int
-	GitHub     gh.OAuthConfig
+	// Skills offers the speki:skills scope: set when some vault serves skills.
+	Skills bool
+	GitHub gh.OAuthConfig
 	// CheckUser runs at sign-in with the user's GitHub token, to turn away users who won't get in. Nil
 	// lets everyone through.
 	CheckUser func(ctx context.Context, githubToken string) error
@@ -111,7 +114,7 @@ func (s *Server) Handler() http.Handler {
 	prm := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               s.resource(),
 		AuthorizationServers:   []string{s.cfg.Issuer},
-		ScopesSupported:        []string{ScopeRead, ScopeWrite},
+		ScopesSupported:        s.scopes(),
 		BearerMethodsSupported: []string{"header"},
 		ResourceName:           "speki",
 	})
@@ -138,10 +141,18 @@ func (s *Server) serverMetadata(w http.ResponseWriter, _ *http.Request) {
 		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":               []string{"S256"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
-		"scopes_supported":                               []string{ScopeRead, ScopeWrite},
+		"scopes_supported":                               s.scopes(),
 		"client_id_metadata_document_supported":          true,
 		"authorization_response_iss_parameter_supported": true,
 	})
+}
+
+// scopes are the scopes this server grants.
+func (s *Server) scopes() []string {
+	if s.cfg.Skills {
+		return []string{ScopeRead, ScopeWrite, ScopeSkills}
+	}
+	return []string{ScopeRead, ScopeWrite}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

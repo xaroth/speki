@@ -28,7 +28,12 @@ Search, read and change knowledge in the vaults you can push to</span></label>
 {{end}}<label><input type="radio" name="access" value="read"{{if not .AllowWrite}} checked{{end}}> <span><strong>Read only</strong>
 Search and read, never change anything</span></label>
 </fieldset>
-<p class="actions">
+{{if .AllowSkills}}<fieldset>
+<legend>Skills</legend>
+<label><input type="checkbox" name="skills" value="on" checked> <span><strong>Load skills from vaults</strong>
+Let your program load the skills shared in vaults, which can tell it how to do things</span></label>
+</fieldset>
+{{end}}<p class="actions">
 <button class="continue" type="submit" name="decision" value="allow">Continue to GitHub</button>
 <button class="cancel" type="submit" name="decision" value="deny">Cancel</button>
 </p>

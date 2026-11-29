@@ -20,6 +20,7 @@ type Identity struct {
 	GitHubToken string
 	Client      string
 	Write       bool // the token has speki:write
+	Skills      bool // the token has speki:skills, and skills are served
 }
 
 const identityExtra = "speki.identity"
@@ -80,6 +81,7 @@ func (s *Server) verify(_ context.Context, token string, _ *http.Request) (*auth
 			GitHubToken: a.Token,
 			Client:      a.Client,
 			Write:       slices.Contains(a.Scopes, ScopeWrite),
+			Skills:      s.cfg.Skills && slices.Contains(a.Scopes, ScopeSkills),
 		}},
 	}, nil
 }

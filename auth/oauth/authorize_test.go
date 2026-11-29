@@ -129,6 +129,10 @@ func TestAuthorize(t *testing.T) {
 		{name: "read-only request", target: registered(loopback, url.Values{"scope": {"offline_access speki:read"}}), wantGolden: "consent_read_only.html"},
 		{name: "metadata document client", target: hosted(claudeClient, claudeCallback), wantGolden: "consent_hosted.html"},
 		{name: "named instance", opts: []option{withTitle("Home <notes>")}, target: registered(loopback, nil), wantGolden: "consent_titled.html"},
+		{name: "skills not served", target: registered(loopback, url.Values{"scope": {"speki:skills"}}), wantGolden: "consent_local_default.html"},
+		{name: "skills served", opts: []option{withSkills()}, target: registered(loopback, nil), wantGolden: "consent_skills.html"},
+		{name: "skills served, read-only request", opts: []option{withSkills()}, target: registered(loopback, url.Values{"scope": {"speki:read"}}), wantGolden: "consent_read_only.html"},
+		{name: "skills served, skills request", opts: []option{withSkills()}, target: registered(loopback, url.Values{"scope": {"speki:read speki:skills"}}), wantGolden: "consent_skills_read_only.html"},
 
 		{name: "state too long", target: registered(loopback, url.Values{"state": {strings.Repeat("s", 513)}}), wantTitle: "This sign-in link is broken."},
 		{name: "unknown client", target: hosted("made-up", loopback), wantTitle: "This program isn't known to speki."},
@@ -276,20 +280,35 @@ func TestSignIn(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
 		name      string
+		served    bool   // skills are served
 		scope     string // the client's scope parameter
 		access    string // the user's choice on the consent page
+		skills    string // the skills checkbox: "on" when ticked
 		wantScope string
 	}{
 		{name: "write", access: "write", wantScope: "speki:read speki:write"},
 		{name: "read", access: "read", wantScope: "speki:read"},
 		{name: "write claimed on a read-only request", scope: "speki:read", access: "write", wantScope: "speki:read"},
+		{name: "skills claimed while not served", scope: "speki:skills", access: "write", skills: "on", wantScope: "speki:read speki:write"},
+		{name: "skills ticked", served: true, access: "write", skills: "on", wantScope: "speki:read speki:write speki:skills"},
+		{name: "skills unticked", served: true, access: "write", wantScope: "speki:read speki:write"},
+		{name: "read with skills", served: true, scope: "speki:read speki:skills", access: "read", skills: "on", wantScope: "speki:read speki:skills"},
+		{name: "skills claimed on a read-only request", served: true, scope: "speki:read", access: "read", skills: "on", wantScope: "speki:read"},
+		{name: "write claimed on a skills request", served: true, scope: "speki:skills", access: "write", skills: "on", wantScope: "speki:read speki:skills"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			e := newEnv(t)
+			var opts []option
+			if testCase.served {
+				opts = append(opts, withSkills())
+			}
+			e := newEnv(t, opts...)
 			clientID := e.register(t, loopback)
-			code := e.signIn(t, authorizeURL(clientID, loopback, url.Values{"scope": {testCase.scope}}), testCase.access)
+			code := e.signInWith(t, authorizeURL(clientID, loopback, url.Values{"scope": {testCase.scope}}), url.Values{
+				"access": {testCase.access},
+				"skills": {testCase.skills},
+			})
 			resp, rec := e.token(t, codeForm(clientID, code, loopback))
 			if rec.Code != http.StatusOK || resp.Scope != testCase.wantScope {
 				t.Fatalf("got %d with scope %q, want 200 with %q", rec.Code, resp.Scope, testCase.wantScope)
@@ -297,6 +316,9 @@ func TestSignIn(t *testing.T) {
 			id, _ := e.identity(t, resp.AccessToken)
 			if wantWrite := strings.Contains(testCase.wantScope, "speki:write"); id.Write != wantWrite {
 				t.Errorf("got Write %v, want %v", id.Write, wantWrite)
+			}
+			if wantSkills := strings.Contains(testCase.wantScope, "speki:skills"); id.Skills != wantSkills {
+				t.Errorf("got Skills %v, want %v", id.Skills, wantSkills)
 			}
 		})
 	}

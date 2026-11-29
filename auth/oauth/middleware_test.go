@@ -3,6 +3,7 @@ package oauth_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -26,6 +27,18 @@ func TestMiddleware(t *testing.T) {
 			name: "write token",
 			token: func(t *testing.T, e *env) string {
 				_, resp := e.signedIn(t)
+				return resp.AccessToken
+			},
+			wantStatus: http.StatusOK,
+			want:       oauth.Identity{UserID: 7, Login: "octocat", GitHubToken: "ghu_1", Client: "Claude Code", Write: true},
+		},
+		{
+			name: "skills token after skills stopped being served",
+			token: func(t *testing.T, e *env) string {
+				served := newEnv(t, withSkills(), withKeys(e.keyring))
+				clientID := served.register(t, loopback)
+				code := served.signInWith(t, served.authorizeURL(clientID), url.Values{"access": {"write"}, "skills": {"on"}})
+				resp, _ := served.token(t, codeForm(clientID, code, loopback))
 				return resp.AccessToken
 			},
 			wantStatus: http.StatusOK,

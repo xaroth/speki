@@ -50,6 +50,7 @@ func checkTokenAnswer(tb testing.TB, rec *httptest.ResponseRecorder, status int,
 var (
 	bothScopes = tokenResponse{TokenType: "Bearer", ExpiresIn: 3600, Scope: "speki:read speki:write"}
 	readScope  = tokenResponse{TokenType: "Bearer", ExpiresIn: 3600, Scope: "speki:read"}
+	allScopes  = tokenResponse{TokenType: "Bearer", ExpiresIn: 3600, Scope: "speki:read speki:write speki:skills"}
 )
 
 func TestTokenCodeGrant(t *testing.T) {
@@ -98,7 +99,7 @@ func TestTokenCodeGrant(t *testing.T) {
 			form: func(t *testing.T, e *env, _ url.Values) url.Values {
 				other := newEnv(t, withIssuer("https://other.example"), withKeys(e.keyring))
 				clientID := other.register(t, loopback)
-				return codeForm(clientID, other.signIn(t, other.authorizeURL(clientID), "write"), loopback)
+				return codeForm(clientID, other.signIn(t, other.authorizeURL(clientID)), loopback)
 			},
 			wantStatus: http.StatusBadRequest, wantErr: invalidGrant("the code was issued for another server"),
 		},
@@ -131,7 +132,7 @@ func TestTokenCodeGrant(t *testing.T) {
 					redirect = ""
 				}
 				clientID := e.register(t, loopback)
-				code := e.signIn(t, authorizeURL(clientID, redirect, nil), "write")
+				code := e.signIn(t, authorizeURL(clientID, redirect, nil))
 				good := codeForm(clientID, code, redirect)
 				form := codeForm(clientID, code, redirect)
 				if testCase.form != nil {
@@ -178,6 +179,7 @@ func TestTokenRefreshGrant(t *testing.T) {
 	testCases := []struct {
 		name   string
 		access string // chosen at sign-in; empty is write
+		skills bool   // skills ticked at sign-in
 		opts   []option
 		github func(f *fakeGitHub)
 		store  func(s *fakeStore)
@@ -198,6 +200,13 @@ func TestTokenRefreshGrant(t *testing.T) {
 		{name: "narrowed to read", form: scope("speki:read"), wantStatus: http.StatusOK, want: readScope},
 		{name: "write alone keeps read", form: scope("speki:write"), wantStatus: http.StatusOK, want: bothScopes},
 		{name: "unknown scopes ignored", form: scope("offline_access speki:read"), wantStatus: http.StatusOK, want: readScope},
+		{name: "skills unknown while not served", form: scope("speki:read speki:skills"), wantStatus: http.StatusOK, want: readScope},
+		{name: "skills kept", opts: []option{withSkills()}, skills: true, wantStatus: http.StatusOK, want: allScopes},
+		{name: "skills kept when narrowed", opts: []option{withSkills()}, skills: true, form: scope("speki:read speki:skills"), wantStatus: http.StatusOK,
+			want: tokenResponse{TokenType: "Bearer", ExpiresIn: 3600, Scope: "speki:read speki:skills"}},
+		{name: "skills dropped when narrowed", opts: []option{withSkills()}, skills: true, form: scope("speki:read speki:write"), wantStatus: http.StatusOK, want: bothScopes},
+		{name: "skills added", opts: []option{withSkills()}, form: scope("speki:read speki:skills"), wantStatus: http.StatusBadRequest,
+			wantErr: oauthError{Error: "invalid_scope", Description: "a refresh can't add scopes, or drop speki:read"}},
 
 		{name: "user renamed on GitHub", github: func(f *fakeGitHub) { f.me.Login = "octokitten" }, wantStatus: http.StatusOK, want: bothScopes, wantLogin: "octokitten"},
 		{name: "user lookup fails", github: func(f *fakeGitHub) { f.meErr = errors.New("connection reset") }, wantStatus: http.StatusOK, want: bothScopes},
@@ -272,7 +281,11 @@ func TestTokenRefreshGrant(t *testing.T) {
 				if access == "" {
 					access = "write"
 				}
-				first, rec := e.token(t, codeForm(clientID, e.signIn(t, authorizeURL(clientID, loopback, nil), access), loopback))
+				choices := url.Values{"access": {access}}
+				if testCase.skills {
+					choices.Set("skills", "on")
+				}
+				first, rec := e.token(t, codeForm(clientID, e.signInWith(t, authorizeURL(clientID, loopback, nil), choices), loopback))
 				if rec.Code != http.StatusOK {
 					t.Fatalf("code exchange: got %d %s, want 200", rec.Code, rec.Body)
 				}
@@ -310,7 +323,14 @@ func TestTokenRefreshGrant(t *testing.T) {
 				if login == "" {
 					login = "octocat"
 				}
-				want := oauth.Identity{UserID: 7, Login: login, GitHubToken: "ghu_2", Client: "Claude Code", Write: strings.Contains(resp.Scope, "speki:write")}
+				want := oauth.Identity{
+					UserID:      7,
+					Login:       login,
+					GitHubToken: "ghu_2",
+					Client:      "Claude Code",
+					Write:       strings.Contains(resp.Scope, "speki:write"),
+					Skills:      strings.Contains(resp.Scope, "speki:skills"),
+				}
 				if diff := cmp.Diff(want, got); diff != "" {
 					t.Errorf("identity mismatch (-want +got):\n%s", diff)
 				}
@@ -327,7 +347,7 @@ func BenchmarkCodeGrant(b *testing.B) {
 	authorize := authorizeURL(clientID, loopback, nil)
 	for b.Loop() {
 		b.StopTimer()
-		code := e.signIn(b, authorize, "write")
+		code := e.signIn(b, authorize)
 		b.StartTimer()
 		if _, rec := e.token(b, codeForm(clientID, code, loopback)); rec.Code != http.StatusOK {
 			b.Fatalf("got status %d, want 200", rec.Code)

@@ -153,6 +153,7 @@ func New(cfg Config, logger *slog.Logger) (*Service, error) {
 			Description:         cfg.Instance.Description,
 			ClientMetadataHosts: cfg.Auth.ClientMetadataHosts,
 			SignInDays:          int(cfg.Auth.SignInDays),
+			Skills:              len(cfg.Skills.Vaults) > 0,
 			GitHub: gh.OAuthConfig{
 				ClientID:     cfg.GitHub.ClientID,
 				ClientSecret: cfg.GitHub.ClientSecret,

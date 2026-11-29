@@ -96,6 +96,9 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	if tx.Write {
 		scopes = append(scopes, ScopeWrite)
 	}
+	if tx.Skills {
+		scopes = append(scopes, ScopeSkills)
+	}
 	code, err := s.keys.Seal(seal.PurposeCode, codeValue{
 		ID:            randomToken(),
 		User:          user,
@@ -114,6 +117,6 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	signIns.WithLabelValues("ok").Inc()
-	s.logger.InfoContext(r.Context(), "signed in", "login", user.Login, "client", tx.Request.ClientName, "write", tx.Write)
+	s.logger.InfoContext(r.Context(), "signed in", "login", user.Login, "client", tx.Request.ClientName, "write", tx.Write, "skills", tx.Skills)
 	redirectTo(w, r, tx.Request.RedirectURI, url.Values{"code": {code}, "state": {tx.Request.State}, "iss": {s.cfg.Issuer}})
 }
