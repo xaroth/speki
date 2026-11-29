@@ -125,7 +125,7 @@ func (s *Server) refreshGrant(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the refresh token was issued to another client")
 		return
 	}
-	scopes, ok := narrow(rv.Scopes, f.Get("scope"))
+	scopes, ok := s.narrow(rv.Scopes, f.Get("scope"))
 	if !ok {
 		oauthError(w, http.StatusBadRequest, "invalid_scope", "a refresh can't add scopes, or drop speki:read")
 		return
@@ -192,23 +192,24 @@ func (s *Server) issue(
 
 // narrow returns the scopes asked for, which must be a subset of granted; speki:read is always kept.
 // Scopes speki doesn't know are ignored, as at authorize. A request naming none of speki's keeps all.
-func narrow(granted []string, requested string) ([]string, bool) {
+func (s *Server) narrow(granted []string, requested string) ([]string, bool) {
+	known := s.scopes()
 	var asked []string
-	for s := range strings.FieldsSeq(requested) {
-		if s == ScopeRead || s == ScopeWrite {
-			asked = append(asked, s)
+	for scope := range strings.FieldsSeq(requested) {
+		if slices.Contains(known, scope) {
+			asked = append(asked, scope)
 		}
 	}
 	if len(asked) == 0 {
 		return granted, true
 	}
 	out := []string{ScopeRead}
-	for _, s := range asked {
-		if !slices.Contains(granted, s) {
+	for _, scope := range asked {
+		if !slices.Contains(granted, scope) {
 			return nil, false
 		}
-		if !slices.Contains(out, s) {
-			out = append(out, s)
+		if !slices.Contains(out, scope) {
+			out = append(out, scope)
 		}
 	}
 	return out, true

@@ -10,42 +10,50 @@ import (
 
 func TestServerMetadata(t *testing.T) {
 	t.Parallel()
-	resource := map[string]any{
-		"resource":                 issuer + "/mcp",
-		"authorization_servers":    []any{issuer},
-		"scopes_supported":         []any{"speki:read", "speki:write"},
-		"bearer_methods_supported": []any{"header"},
-		"resource_name":            "speki",
+	resource := func(scopes ...any) map[string]any {
+		return map[string]any{
+			"resource":                 issuer + "/mcp",
+			"authorization_servers":    []any{issuer},
+			"scopes_supported":         scopes,
+			"bearer_methods_supported": []any{"header"},
+			"resource_name":            "speki",
+		}
+	}
+	server := func(scopes ...any) map[string]any {
+		return map[string]any{
+			"issuer":                                         issuer,
+			"authorization_endpoint":                         issuer + "/oauth/authorize",
+			"token_endpoint":                                 issuer + "/oauth/token",
+			"registration_endpoint":                          issuer + "/oauth/register",
+			"response_types_supported":                       []any{"code"},
+			"grant_types_supported":                          []any{"authorization_code", "refresh_token"},
+			"code_challenge_methods_supported":               []any{"S256"},
+			"token_endpoint_auth_methods_supported":          []any{"none"},
+			"scopes_supported":                               scopes,
+			"client_id_metadata_document_supported":          true,
+			"authorization_response_iss_parameter_supported": true,
+		}
 	}
 	testCases := []struct {
 		name   string
+		skills bool
 		target string
 		want   map[string]any
 	}{
-		{
-			name:   "authorization server",
-			target: "/.well-known/oauth-authorization-server",
-			want: map[string]any{
-				"issuer":                                         issuer,
-				"authorization_endpoint":                         issuer + "/oauth/authorize",
-				"token_endpoint":                                 issuer + "/oauth/token",
-				"registration_endpoint":                          issuer + "/oauth/register",
-				"response_types_supported":                       []any{"code"},
-				"grant_types_supported":                          []any{"authorization_code", "refresh_token"},
-				"code_challenge_methods_supported":               []any{"S256"},
-				"token_endpoint_auth_methods_supported":          []any{"none"},
-				"scopes_supported":                               []any{"speki:read", "speki:write"},
-				"client_id_metadata_document_supported":          true,
-				"authorization_response_iss_parameter_supported": true,
-			},
-		},
-		{name: "protected resource", target: "/.well-known/oauth-protected-resource", want: resource},
-		{name: "protected resource for /mcp", target: "/.well-known/oauth-protected-resource/mcp", want: resource},
+		{name: "authorization server", target: "/.well-known/oauth-authorization-server", want: server("speki:read", "speki:write")},
+		{name: "protected resource", target: "/.well-known/oauth-protected-resource", want: resource("speki:read", "speki:write")},
+		{name: "protected resource for /mcp", target: "/.well-known/oauth-protected-resource/mcp", want: resource("speki:read", "speki:write")},
+		{name: "authorization server with skills", skills: true, target: "/.well-known/oauth-authorization-server", want: server("speki:read", "speki:write", "speki:skills")},
+		{name: "protected resource with skills", skills: true, target: "/.well-known/oauth-protected-resource/mcp", want: resource("speki:read", "speki:write", "speki:skills")},
 	}
-	e := newEnv(t, withIssuer(issuer+"/")) // a trailing slash in the config doesn't reach the URLs
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
+			opts := []option{withIssuer(issuer + "/")} // a trailing slash in the config doesn't reach the URLs
+			if testCase.skills {
+				opts = append(opts, withSkills())
+			}
+			e := newEnv(t, opts...)
 			rec := e.do(t, testCase.target, nil)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("got status %d, want 200", rec.Code)

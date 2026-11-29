@@ -88,7 +88,9 @@ the list limits who authors skills, not what a skill reaches.
 - Speki doesn't write skills. Its knowledge writes refuse paths with a segment starting with `.`, so an
   agent can't change `.skills` through speki ([documents.md](documents.md#paths)).
 - Host approval isn't counted as a control. Claude Code in auto mode approves skills through a classifier
-  without asking the user.
+  without asking the user. The consent page's "Load skills from vaults" checkbox, ticked by default, is the
+  user's explicit choice: unticked, the session gets no `speki:skills` scope and no skills
+  ([access.md](access.md#scopes)).
 - A skill that tells the agent to follow a document makes everyone who can write that document a skill
   author.
 

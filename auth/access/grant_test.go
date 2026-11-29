@@ -32,3 +32,30 @@ func TestGrantVaultNames(t *testing.T) {
 		})
 	}
 }
+
+func TestGrantSessions(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name         string
+		user         access.User
+		wantReadOnly bool
+		wantSkills   bool
+	}{
+		{name: "read only", user: access.User{}, wantReadOnly: true},
+		{name: "write", user: access.User{Write: true}},
+		{name: "skills", user: access.User{Skills: true}, wantReadOnly: true, wantSkills: true},
+		{name: "write and skills", user: access.User{Write: true, Skills: true}, wantSkills: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			g := access.NewGrant(testCase.user, nil, nil)
+			if got := g.ReadOnlySession(); got != testCase.wantReadOnly {
+				t.Errorf("ReadOnlySession: got %v, want %v", got, testCase.wantReadOnly)
+			}
+			if got := g.SkillsSession(); got != testCase.wantSkills {
+				t.Errorf("SkillsSession: got %v, want %v", got, testCase.wantSkills)
+			}
+		})
+	}
+}

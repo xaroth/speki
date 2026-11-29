@@ -14,6 +14,7 @@ type User struct {
 	Token  string // the user's GitHub token
 	Client string // the MCP client they signed in with
 	Write  bool   // signed in with write access
+	Skills bool   // signed in with skills
 }
 
 // State says why a vault the user may read isn't served.
@@ -95,3 +96,6 @@ func (g *Grant) CanWrite(repoID int64) bool { return g.writable[repoID] }
 
 // ReadOnlySession reports whether the user signed in without write access.
 func (g *Grant) ReadOnlySession() bool { return !g.user.Write }
+
+// SkillsSession reports whether the user signed in with skills.
+func (g *Grant) SkillsSession() bool { return g.user.Skills }

@@ -34,6 +34,7 @@ type authRequest struct {
 	State         string `json:"state,omitempty"`
 	CodeChallenge string `json:"code_challenge"`
 	AllowWrite    bool   `json:"allow_write"`    // the client asked for speki:write, or for no speki scope in particular
+	AllowSkills   bool   `json:"allow_skills"`   // skills are served, and the client asked for speki:skills or for no speki scope in particular
 	RedirectGiven bool   `json:"redirect_given"` // the request named its redirect_uri, so the token request must too
 }
 
@@ -45,6 +46,7 @@ type consentValue struct {
 type transaction struct {
 	Request  authRequest `json:"request"`
 	Write    bool        `json:"write"`
+	Skills   bool        `json:"skills"`
 	Verifier string      `json:"verifier"` // PKCE verifier for GitHub
 	Nonce    string      `json:"nonce"`    // the state sent to GitHub, which names the cookie too
 }
@@ -75,6 +77,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	allowWrite, allowSkills := s.offered(q.Get("scope"))
 	req := authRequest{
 		ClientID:      c.ID,
 		ClientName:    c.Name,
@@ -82,7 +85,8 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		RedirectURI:   redirectURI,
 		State:         q.Get("state"),
 		CodeChallenge: q.Get("code_challenge"),
-		AllowWrite:    allowsWrite(q.Get("scope")),
+		AllowWrite:    allowWrite,
+		AllowSkills:   allowSkills,
 		RedirectGiven: redirectGiven,
 	}
 	switch {
@@ -105,23 +109,27 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	setCookie(w, consentCookie, cookie, consentLifetime)
 	s.page(w, r, http.StatusOK, "consent.html", map[string]any{
-		"Name":       s.title(),
-		"Step":       1,
-		"Client":     c.Name,
-		"Host":       c.Host,
-		"Redirect":   redirectHost(redirectURI),
-		"Local":      c.Host == "",
-		"Consent":    consent,
-		"AllowWrite": req.AllowWrite,
+		"Name":        s.title(),
+		"Step":        1,
+		"Client":      c.Name,
+		"Host":        c.Host,
+		"Redirect":    redirectHost(redirectURI),
+		"Local":       c.Host == "",
+		"Consent":     consent,
+		"AllowWrite":  req.AllowWrite,
+		"AllowSkills": req.AllowSkills,
 	})
 }
 
-// allowsWrite reads the scope parameter: whether write access may be offered. Scopes speki doesn't know
-// (offline_access, openid and the like) are ignored, as RFC 6749 allows; the token response says what
-// was granted. A request naming no speki scope lets the user choose.
-func allowsWrite(scope string) bool {
+// offered reads the scope parameter: whether write access and skills may be offered. Scopes speki doesn't
+// know (offline_access, openid and the like) are ignored, as RFC 6749 allows; the token response says
+// what was granted. speki:skills counts as unknown while skills aren't served. A request naming no speki
+// scope lets the user choose; one naming some is offered no more than those.
+func (s *Server) offered(scope string) (write, skills bool) {
 	fields := strings.Fields(scope)
-	return slices.Contains(fields, ScopeWrite) || !slices.Contains(fields, ScopeRead)
+	named := func(scope string) bool { return slices.Contains(fields, scope) }
+	specific := named(ScopeRead) || named(ScopeWrite) || (s.cfg.Skills && named(ScopeSkills))
+	return named(ScopeWrite) || !specific, s.cfg.Skills && (named(ScopeSkills) || !specific)
 }
 
 // validChallenge reports whether c can be an S256 PKCE challenge: 43 base64url characters (RFC 7636).
@@ -159,9 +167,11 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	nonce := randomToken()
 	verifier := randomToken()
 	write := r.PostForm.Get("access") == "write" && cv.Request.AllowWrite
+	skills := r.PostForm.Get("skills") == "on" && cv.Request.AllowSkills
 	tx := transaction{
 		Request:  cv.Request,
 		Write:    write,
+		Skills:   skills,
 		Verifier: verifier,
 		Nonce:    nonce,
 	}

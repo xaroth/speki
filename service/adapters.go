@@ -22,6 +22,7 @@ func (oauthUsers) User(ctx context.Context) (access.User, bool) {
 		Token:  id.GitHubToken,
 		Client: id.Client,
 		Write:  id.Write,
+		Skills: id.Skills,
 	}, ok
 }
 

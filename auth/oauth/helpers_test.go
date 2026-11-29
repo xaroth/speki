@@ -254,6 +254,7 @@ func withInstance(server, description string) option {
 	return func(s *setup) { s.cfg.ServerName, s.cfg.Description = server, description }
 }
 func withSignInDays(days int) option       { return func(s *setup) { s.cfg.SignInDays = days } }
+func withSkills() option                   { return func(s *setup) { s.cfg.Skills = true } }
 func withMetadataHosts(h ...string) option { return func(s *setup) { s.cfg.ClientMetadataHosts = h } }
 func withRealMetadataTransport() option    { return func(s *setup) { s.transport = true } }
 func withCheckUser(f func(context.Context, string) error) option {
@@ -409,8 +410,16 @@ func consentForm(tb testing.TB, page *httptest.ResponseRecorder, decision, acces
 // toGitHub runs authorize and consent, and returns the consent response and the state sent to GitHub.
 func (e *env) toGitHub(tb testing.TB, authorize, access string) (*httptest.ResponseRecorder, string) {
 	tb.Helper()
+	return e.toGitHubWith(tb, authorize, url.Values{"access": {access}})
+}
+
+// toGitHubWith is toGitHub with the consent form's fields set to choices.
+func (e *env) toGitHubWith(tb testing.TB, authorize string, choices url.Values) (*httptest.ResponseRecorder, string) {
+	tb.Helper()
 	page := e.do(tb, authorize, nil)
-	rec := e.do(tb, "/oauth/authorize", consentForm(tb, page, "allow", access), cookie(page, consentCookie))
+	form := consentForm(tb, page, "allow", "")
+	maps.Copy(form, choices)
+	rec := e.do(tb, "/oauth/authorize", form, cookie(page, consentCookie))
 	if rec.Code != http.StatusSeeOther {
 		tb.Fatalf("consent: got %d %s, want 303", rec.Code, rec.Body)
 	}
@@ -418,10 +427,16 @@ func (e *env) toGitHub(tb testing.TB, authorize, access string) (*httptest.Respo
 	return rec, loc.Query().Get("state")
 }
 
-// signIn runs the browser part of the flow and returns the client's code.
-func (e *env) signIn(tb testing.TB, authorize, access string) string {
+// signIn runs the browser part of the flow with write access and returns the client's code.
+func (e *env) signIn(tb testing.TB, authorize string) string {
 	tb.Helper()
-	rec, state := e.toGitHub(tb, authorize, access)
+	return e.signInWith(tb, authorize, url.Values{"access": {"write"}})
+}
+
+// signInWith is signIn with the consent form's fields set to choices.
+func (e *env) signInWith(tb testing.TB, authorize string, choices url.Values) string {
+	tb.Helper()
+	rec, state := e.toGitHubWith(tb, authorize, choices)
 	rec = e.do(tb, "/oauth/github/callback?code=good&state="+state, nil, cookie(rec, txCookie+state))
 	if rec.Code != http.StatusFound {
 		tb.Fatalf("callback: got %d %s, want 302", rec.Code, rec.Body)
@@ -467,7 +482,7 @@ func refreshForm(clientID, refreshToken string) url.Values {
 func (e *env) signedIn(tb testing.TB) (string, tokenResponse) {
 	tb.Helper()
 	clientID := e.register(tb, loopback)
-	code := e.signIn(tb, e.authorizeURL(clientID), "write")
+	code := e.signIn(tb, e.authorizeURL(clientID))
 	resp, rec := e.token(tb, codeForm(clientID, code, loopback))
 	if rec.Code != http.StatusOK {
 		tb.Fatalf("token: got %d %s, want 200", rec.Code, rec.Body)

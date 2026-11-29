@@ -12,7 +12,8 @@ browser:
 1. Speki's consent page says who is asking for access and where the token will go. For web apps like
    claude.ai that's the site's address. For a program on the user's computer it says so, shows the name the
    program gave itself as unverified, and warns that only the user's own tools should get access. The user
-   picks read and write (the default) or read only.
+   picks read and write (the default) or read only. When skills are served, a "Load skills from vaults"
+   checkbox, ticked by default, decides whether the client gets them ([Scopes](#scopes)).
 2. The user continues to GitHub, which always shows its account picker, so someone with a personal and a
    work account picks the right one. The first time, GitHub also asks them to authorize the speki app.
 3. Speki checks the GitHub account, including organization membership when required. Someone who isn't
@@ -117,6 +118,25 @@ A read-only sign-in can't change anything, whatever the user's GitHub permission
 `read_only_session`, telling the agent to ask the user to reconnect with write access. A user can connect an
 agent read-only to keep it from writing, for example when it also reads untrusted content
 ([security.md](security.md#prompt-injection-stored-in-documents)).
+
+## Scopes
+
+The token's scopes record what the user chose on the consent page:
+
+| Scope | Granted |
+|---|---|
+| `speki:read` | always |
+| `speki:write` | when the user picks read and write |
+| `speki:skills` | when `skills.vaults` isn't empty and the user leaves "Load skills from vaults" ticked |
+
+A client that names no speki scope in its request gets all the choices. One that names some is offered no
+more than those: `speki:read` alone offers neither write nor skills, and a request without `speki:skills`
+gets no checkbox. Scopes speki doesn't know are ignored, and `speki:skills` counts as unknown while
+`skills.vaults` is empty; it is then also missing from `scopes_supported` in the metadata.
+
+A session without `speki:skills` is served no skills. Tokens issued before skills were served lack the
+scope; the user gets it by signing in again. When the operator empties `skills.vaults`, tokens that carry
+the scope get no skills either.
 
 ## Caching and how fast access changes
 
