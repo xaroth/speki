@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -154,4 +155,10 @@ type frontmatter struct {
 	node        *yaml.Node // the mapping inside doc
 	// broken explains why the block as a whole couldn't be used. node is nil then.
 	broken string
+}
+
+// HiddenOrBreak reports whether r breaks a line, or is a control or format character that can hide or
+// reorder text.
+func HiddenOrBreak(r rune) bool {
+	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
 }

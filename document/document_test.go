@@ -147,6 +147,35 @@ func TestNFDFileNames(t *testing.T) {
 	}
 }
 
+func TestHiddenOrBreak(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name string
+		r    rune
+		want bool
+	}{
+		{name: "letter", r: 'a'},
+		{name: "space", r: ' '},
+		{name: "non-latin letter", r: 'é'},
+		{name: "line feed", r: '\n', want: true},
+		{name: "tab", r: '\t', want: true},
+		{name: "delete", r: 0x7f, want: true},
+		{name: "zero-width space", r: 0x200b, want: true},
+		{name: "right-to-left override", r: 0x202e, want: true},
+		{name: "tag character", r: 0xe0041, want: true},
+		{name: "line separator", r: 0x2028, want: true},
+		{name: "paragraph separator", r: 0x2029, want: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			if got := document.HiddenOrBreak(testCase.r); got != testCase.want {
+				t.Errorf("HiddenOrBreak(%U) = %v, want %v", testCase.r, got, testCase.want)
+			}
+		})
+	}
+}
+
 func BenchmarkParse(b *testing.B) {
 	raw := readFixture(b, "obsidian.md")
 	for b.Loop() {
