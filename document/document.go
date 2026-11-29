@@ -154,7 +154,8 @@ type frontmatter struct {
 	doc         *yaml.Node // the YAML document, which holds comments above and below the mapping
 	node        *yaml.Node // the mapping inside doc
 	// broken explains why the block as a whole couldn't be used. node is nil then.
-	broken string
+	broken  string
+	problem *FrontmatterError // the same, without text from the file
 }
 
 // HiddenOrBreak reports whether r breaks a line, or is a control or format character that can hide or

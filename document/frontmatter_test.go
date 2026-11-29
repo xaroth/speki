@@ -2,6 +2,7 @@ package document_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -196,6 +197,94 @@ func TestStatusAndDates(t *testing.T) {
 			}
 			if len(d.Warnings) != 0 {
 				t.Errorf("got warnings %q, want none", d.Warnings)
+			}
+		})
+	}
+}
+
+func TestReadFrontmatter(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name     string
+		raw      string
+		noBlock  bool
+		wantKeys []string
+		wantSize int
+		want     *document.FrontmatterError
+	}{
+		{name: "no block", raw: "# Title\n", noBlock: true},
+		{name: "never closed", raw: "---\nname: a\n", noBlock: true},
+		{name: "keys", raw: "---\nname: a\nlist: [1]\n---\nBody\n", wantKeys: []string{"name", "list"}, wantSize: 18},
+		{name: "byte order mark", raw: "\ufeff---\nname: a\n---\n", wantKeys: []string{"name"}, wantSize: 8},
+		{name: "empty block", raw: "---\n---\n", wantSize: 0},
+		{
+			name: "too large",
+			raw:  "---\nx: " + strings.Repeat("a", 64<<10) + "\n---\n",
+			want: &document.FrontmatterError{Problem: document.FrontmatterTooLarge},
+		},
+		{
+			name: "syntax",
+			raw:  "---\nname: a\nb: c: d\n---\n",
+			want: &document.FrontmatterError{Problem: document.FrontmatterSyntax, Line: 3},
+		},
+		{
+			name: "two documents",
+			raw:  "---\na: 1\n--- \nb: 2\n---\n",
+			want: &document.FrontmatterError{Problem: document.FrontmatterManyDocuments},
+		},
+		{
+			name: "not a mapping",
+			raw:  "---\n- a\n---\n",
+			want: &document.FrontmatterError{Problem: document.FrontmatterNotMapping, Line: 2},
+		},
+		{
+			name: "alias",
+			raw:  "---\na: &x 1\nb: *x\n---\n",
+			want: &document.FrontmatterError{Problem: document.FrontmatterAnchors},
+		},
+		{
+			name: "key not text",
+			raw:  "---\na: 1\n[x]: 2\n---\n",
+			want: &document.FrontmatterError{Problem: document.FrontmatterKeyNotText, Line: 3},
+		},
+		{
+			name: "duplicate key",
+			raw:  "---\na: 1\nb: 2\na: 3\n---\n",
+			want: &document.FrontmatterError{Problem: document.FrontmatterDuplicateKey, Line: 4},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			fm, err := document.ReadFrontmatter([]byte(testCase.raw))
+			if testCase.want != nil {
+				fe, ok := errors.AsType[*document.FrontmatterError](err)
+				if !ok {
+					t.Fatalf("got error %v, want a FrontmatterError", err)
+				}
+				if diff := cmp.Diff(testCase.want, fe); diff != "" {
+					t.Errorf("error (-want +got):\n%s", diff)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if testCase.noBlock {
+				if fm != nil {
+					t.Errorf("got %+v, want nil", fm)
+				}
+				return
+			}
+			var keys []string
+			for i := 0; i < len(fm.Node.Content); i += 2 {
+				keys = append(keys, fm.Node.Content[i].Value)
+			}
+			if diff := cmp.Diff(testCase.wantKeys, keys); diff != "" {
+				t.Errorf("keys (-want +got):\n%s", diff)
+			}
+			if fm.Size != testCase.wantSize {
+				t.Errorf("got size %d, want %d", fm.Size, testCase.wantSize)
 			}
 		})
 	}
