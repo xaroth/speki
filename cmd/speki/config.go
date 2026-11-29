@@ -120,6 +120,12 @@ func takeSecretFiles(n *yaml.Node, t reflect.Type, index []int, prefix string, f
 					return err
 				}
 			}
+			if f.Type.Kind() == reflect.Slice && f.Type.Elem().Kind() == reflect.Struct && value.Kind == yaml.SequenceNode {
+				err := checkListItems(value, f.Type.Elem())
+				if err != nil {
+					return err
+				}
+			}
 			kept = append(kept, key, value)
 			continue
 		}
@@ -143,6 +149,28 @@ func takeSecretFiles(n *yaml.Node, t reflect.Type, index []int, prefix string, f
 		})
 	}
 	n.Content = kept
+	return nil
+}
+
+// checkListItems checks the keys of each mapping in a list of sections, as takeSecretFiles does for a
+// section. Secret files aren't supported there: they'd have no environment variable to override them.
+func checkListItems(n *yaml.Node, t reflect.Type) error {
+	for _, item := range n.Content {
+		if item.Anchor != "" || item.Kind == yaml.AliasNode {
+			return fmt.Errorf("line %d: anchors, aliases and merge keys aren't supported in the config file", item.Line)
+		}
+		if item.Kind != yaml.MappingNode {
+			continue // decoding reports it
+		}
+		var files []secretFile
+		err := takeSecretFiles(item, t, nil, "", &files)
+		if err != nil {
+			return err
+		}
+		if len(files) > 0 {
+			return fmt.Errorf("line %d: %s: files aren't supported in a list", files[0].line, files[0].key)
+		}
+	}
 	return nil
 }
 

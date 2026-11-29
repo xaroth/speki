@@ -129,7 +129,7 @@ func (p *Principal) UnmarshalText(text []byte) error {
 }
 
 // ParseConfig reads the speki.yaml of a repository owned by owner. Unknown keys are ignored, so a newer
-// file doesn't break an older speki.
+// file doesn't break an older speki. skills is one of them: ParseSkills reads it.
 func ParseConfig(raw []byte, owner string) (Config, error) {
 	var c Config
 	err := yaml.Unmarshal(raw, &c)
@@ -163,6 +163,28 @@ func ParseConfig(raw []byte, owner string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: %w", ConfigFile, err)
 	}
 	return c, nil
+}
+
+// ParseSkills reports whether a speki.yaml turns skills on, with a skills block. The block has no
+// settings yet. ParseConfig ignores the key, so an error here leaves the rest of the vault served.
+func ParseSkills(raw []byte) (bool, error) {
+	var top map[string]yaml.Node
+	err := yaml.Unmarshal(raw, &top)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", ConfigFile, err)
+	}
+	n, ok := top["skills"]
+	switch {
+	case !ok:
+		return false, nil
+	case n.Kind == yaml.ScalarNode && n.Tag == "!!null":
+		return false, fmt.Errorf("%s: skills, line %d: has no value; write skills: {} to turn skills on", ConfigFile, n.Line)
+	case n.Kind != yaml.MappingNode:
+		return false, fmt.Errorf("%s: skills, line %d: not a mapping; write skills: {} to turn skills on", ConfigFile, n.Line)
+	case len(n.Content) > 0:
+		return false, fmt.Errorf("%s: skills, line %d: unknown setting %q", ConfigFile, n.Content[0].Line, n.Content[0].Value)
+	}
+	return true, nil
 }
 
 func checkAllow(keys []string) error {

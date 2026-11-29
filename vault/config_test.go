@@ -74,6 +74,8 @@ func TestParseConfig(t *testing.T) {
 		{name: "missing fields", raw: "guidelines: x\n", wantErr: []string{"title is required", "description is required"}},
 		{name: "too long", raw: "title: T\ndescription: " + strings.Repeat("d", 301) + "\n", wantErr: []string{"description is 301 characters"}},
 		{name: "not yaml", raw: "title: [\n", wantErr: []string{"speki.yaml"}},
+		{name: "skills block ignored", raw: "title: T\ndescription: D\nskills: {broken: [1]}\nread_only: true\n", want: vault.Config{Title: "T", Description: "D", ReadOnly: true}},
+		{name: "null skills ignored", raw: "title: T\ndescription: D\nskills:\n", want: vault.Config{Title: "T", Description: "D"}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -95,6 +97,47 @@ func TestParseConfig(t *testing.T) {
 			}
 			if diff := cmp.Diff(testCase.want, got); diff != "" {
 				t.Errorf("config (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestParseSkills(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name    string
+		raw     string
+		want    bool
+		wantErr string
+	}{
+		{name: "absent", raw: "title: T\ndescription: D\n"},
+		{name: "empty file", raw: ""},
+		{name: "on", raw: "title: T\nskills: {}\n", want: true},
+		{name: "null", raw: "title: T\nskills:\n", wantErr: "skills, line 2: has no value"},
+		{name: "key inside", raw: "title: T\nskills:\n  audience: all\n", wantErr: `skills, line 3: unknown setting "audience"`},
+		{name: "list", raw: "skills: []\n", wantErr: "skills, line 1: not a mapping"},
+		{name: "scalar", raw: "skills: true\n", wantErr: "skills, line 1: not a mapping"},
+		{name: "not yaml", raw: "skills: [\n", wantErr: "speki.yaml"},
+		{name: "not a mapping", raw: "- skills\n", wantErr: "speki.yaml"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := vault.ParseSkills([]byte(testCase.raw))
+			if testCase.wantErr != "" {
+				if err == nil {
+					t.Fatalf("got %v, want an error", got)
+				}
+				if !strings.Contains(err.Error(), testCase.wantErr) {
+					t.Errorf("got error %q, want it to mention %q", err, testCase.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseSkills: %v", err)
+			}
+			if got != testCase.want {
+				t.Errorf("got %v, want %v", got, testCase.want)
 			}
 		})
 	}

@@ -90,6 +90,44 @@ func TestNew(t *testing.T) {
 			want: []string{"instance.name:", "instance.title must", "instance.description must"},
 		},
 		{
+			name: "skill vaults",
+			cfg: with(func(c *service.Config) {
+				c.Skills.Vaults = []service.SkillVault{
+					{Repo: "acme/platform-skills"},
+					{Repo: "Acme-2/speki.infra_x", Frontmatter: []string{"allowed-tools", "x2"}},
+				}
+			}),
+		},
+		{
+			name: "skill vaults that aren't repositories",
+			cfg: with(func(c *service.Config) {
+				c.Skills.Vaults = []service.SkillVault{
+					{Repo: ""},
+					{Repo: "acme"},
+					{Repo: "acme/"},
+					{Repo: "-acme/skills"},
+					{Repo: "acme/a/b"},
+					{Repo: "acme/.."},
+					{Repo: "https://github.com/acme/skills"},
+				}
+			}),
+			want: []string{`"" isn't`, `"acme" isn't`, `"acme/" isn't`, `"-acme/skills" isn't`, `"acme/a/b" isn't`, `"acme/.." isn't`, `"https://github.com/acme/skills" isn't`},
+		},
+		{
+			name: "skill vault twice",
+			cfg: with(func(c *service.Config) {
+				c.Skills.Vaults = []service.SkillVault{{Repo: "acme/skills"}, {Repo: "Acme/Skills"}}
+			}),
+			want: []string{"skills.vaults: Acme/Skills is listed twice"},
+		},
+		{
+			name: "bad skill frontmatter keys",
+			cfg: with(func(c *service.Config) {
+				c.Skills.Vaults = []service.SkillVault{{Repo: "acme/skills", Frontmatter: []string{"", "Allowed-Tools", "allowed_tools", "hooks", "hooks"}}}
+			}),
+			want: []string{`frontmatter key ""`, `"Allowed-Tools"`, `"allowed_tools"`, "frontmatter key hooks is listed twice"},
+		},
+		{
 			name: "negative interval",
 			cfg:  with(func(c *service.Config) { c.Sync.DiscoveryInterval = -1 }),
 			want: []string{"sync.discovery_interval"},
