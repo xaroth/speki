@@ -1,9 +1,14 @@
 package gitsync_test
 
 import (
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/text/unicode/norm"
 
@@ -93,5 +98,142 @@ func TestDiffNeedsOnlyWhatItReads(t *testing.T) {
 	changes, err := m.Diff(first, second)
 	if diff := cmp.Diff([]gitsync.File{{Path: "gone.md"}}, changes); err != nil || diff != "" {
 		t.Errorf("Diff, error %v (-want +got):\n%s", err, diff)
+	}
+}
+
+// vaultWithEntries commits a folder with every kind of entry: nested and dot folders, a dot file, a
+// symlink, a submodule, an executable, and two large files alike enough to be stored as a delta.
+func vaultWithEntries(src *source) (head string, want []gitsync.Entry) {
+	src.tb.Helper()
+	big := strings.Repeat("a line of text\n", 2000)
+	contents := map[string]string{
+		"README.md":               "# Vault\n",
+		"skills/.env":             "X=1\n",
+		"skills/.hidden/x.md":     "# Hidden\n",
+		"skills/a/SKILL.md":       "# A\n",
+		"skills/a/link":           "SKILL.md",
+		"skills/a/scripts/run.sh": "#!/bin/sh\n",
+		"skills/big1.md":          big,
+		"skills/big2.md":          big + "one more\n",
+	}
+	modes := map[string]filemode.FileMode{
+		"skills/a/link":           filemode.Symlink,
+		"skills/a/scripts/run.sh": filemode.Executable,
+	}
+	entries := map[string]object.TreeEntry{}
+	for name, content := range contents {
+		mode, ok := modes[name]
+		if !ok {
+			mode = filemode.Regular
+		}
+		entries[name] = object.TreeEntry{Mode: mode, Hash: src.putBlob(content)}
+		want = append(want, gitsync.Entry{
+			Path: name,
+			Mode: mode,
+			Blob: blobOf(content),
+			Size: int64(len(content)),
+		})
+	}
+	sub := strings.Repeat("1", 40)
+	entries["skills/a/vendor"] = object.TreeEntry{Mode: filemode.Submodule, Hash: plumbing.NewHash(sub)}
+	want = append(want, gitsync.Entry{Path: "skills/a/vendor", Mode: filemode.Submodule, Blob: sub})
+	slices.SortFunc(want, func(a, b gitsync.Entry) int { return strings.Compare(a.Path, b.Path) })
+	return src.rawCommitEntries(entries), want
+}
+
+// TreeAt finds dot folders, and nothing where there's no folder.
+func TestTreeAt(t *testing.T) {
+	t.Parallel()
+	src := newSource(t)
+	head, _ := vaultWithEntries(src)
+	m := openCopy(t, src)
+	c, err := src.repo.CommitObject(plumbing.NewHash(head))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testCases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "root", path: "", want: c.TreeHash.String()},
+		{name: "folder", path: "skills", want: src.entryOf(head, "skills").Hash.String()},
+		{name: "nested folder", path: "skills/a/scripts", want: src.entryOf(head, "skills/a/scripts").Hash.String()},
+		{name: "dot folder", path: "skills/.hidden", want: src.entryOf(head, "skills/.hidden").Hash.String()},
+		{name: "missing", path: "nope"},
+		{name: "missing in a folder", path: "skills/nope"},
+		{name: "a file", path: "README.md"},
+		{name: "under a file", path: "README.md/x"},
+		{name: "a symlink", path: "skills/a/link"},
+		{name: "a submodule", path: "skills/a/vendor"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := m.TreeAt(head, testCase.path)
+			if err != nil || got != testCase.want {
+				t.Errorf("got TreeAt(%q) %q, %v; want %q", testCase.path, got, err, testCase.want)
+			}
+		})
+	}
+}
+
+// Entries gives every kind of entry with its size, dot names included, the same from a clone's pack as
+// from loose objects.
+func TestEntries(t *testing.T) {
+	t.Parallel()
+	src := newSource(t)
+	head, all := vaultWithEntries(src)
+	packed := openCopy(t, src)
+	loose, _ := openWorkingCopy(t, src)
+	under := func(prefix string) []gitsync.Entry {
+		var out []gitsync.Entry
+		for _, e := range all {
+			if strings.HasPrefix(e.Path, prefix) {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	testCases := []struct {
+		name string
+		path string
+		want []gitsync.Entry
+	}{
+		{name: "root", path: "", want: all},
+		{name: "folder", path: "skills", want: under("skills/")},
+		{name: "nested folder", path: "skills/a", want: under("skills/a/")},
+		{name: "dot folder", path: "skills/.hidden", want: under("skills/.hidden/")},
+		{name: "missing", path: "nope"},
+		{name: "a file", path: "README.md"},
+		{name: "a submodule", path: "skills/a/vendor"},
+	}
+	for _, testCase := range testCases {
+		for store, m := range map[string]*gitsync.Mirror{"packed": packed, "loose": loose} {
+			t.Run(testCase.name+"/"+store, func(t *testing.T) {
+				t.Parallel()
+				got, err := m.Entries(head, testCase.path)
+				if err != nil {
+					t.Fatalf("Entries(%q): %v", testCase.path, err)
+				}
+				slices.SortFunc(got, func(a, b gitsync.Entry) int { return strings.Compare(a.Path, b.Path) })
+				if diff := cmp.Diff(testCase.want, got); diff != "" {
+					t.Errorf("Entries(%q) (-want +got):\n%s", testCase.path, diff)
+				}
+			})
+		}
+	}
+}
+
+// A missing blob breaks the copy: its size can't be known.
+func TestEntriesMissingBlob(t *testing.T) {
+	t.Parallel()
+	src := newSource(t)
+	head, _ := vaultWithEntries(src)
+	m, gitDir := openWorkingCopy(t, src)
+	removeObject(t, gitDir, blobOf("# A\n"))
+	_, err := m.Entries(head, "skills")
+	if !errors.Is(err, gitsync.ErrBroken) {
+		t.Errorf("got Entries error %v, want %v", err, gitsync.ErrBroken)
 	}
 }
