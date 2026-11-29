@@ -98,6 +98,41 @@ func (s *source) makeExecutable(name string) {
 // allows. Each commit holds exactly the files given, on top of the branch's head.
 func (s *source) rawCommit(files map[string]string) string {
 	s.tb.Helper()
+	entries := map[string]object.TreeEntry{}
+	for name, content := range files {
+		entries[name] = object.TreeEntry{Mode: filemode.Regular, Hash: s.putBlob(content)}
+	}
+	return s.rawCommitEntries(entries)
+}
+
+// putBlob stores content as a blob and returns its hash.
+func (s *source) putBlob(content string) plumbing.Hash {
+	s.tb.Helper()
+	blob := s.repo.Storer.NewEncodedObject()
+	blob.SetType(plumbing.BlobObject)
+	w, err := blob.Writer()
+	if err != nil {
+		s.tb.Fatal(err)
+	}
+	_, err = w.Write([]byte(content))
+	if err != nil {
+		s.tb.Fatal(err)
+	}
+	err = w.Close()
+	if err != nil {
+		s.tb.Fatal(err)
+	}
+	h, err := s.repo.Storer.SetEncodedObject(blob)
+	if err != nil {
+		s.tb.Fatal(err)
+	}
+	return h
+}
+
+// rawCommitEntries is rawCommit with the mode and hash of each entry given, for submodules and other
+// entries the worktree can't make. Entry names are taken from the map keys.
+func (s *source) rawCommitEntries(files map[string]object.TreeEntry) string {
+	s.tb.Helper()
 	store := s.repo.Storer
 	put := func(o interface {
 		Encode(plumbing.EncodedObject) error
@@ -113,28 +148,20 @@ func (s *source) rawCommit(files map[string]string) string {
 		}
 		return h
 	}
-	var tree func(files map[string]string) plumbing.Hash
-	tree = func(files map[string]string) plumbing.Hash {
+	var tree func(files map[string]object.TreeEntry) plumbing.Hash
+	tree = func(files map[string]object.TreeEntry) plumbing.Hash {
 		var entries []object.TreeEntry
-		folders := map[string]map[string]string{}
-		for name, content := range files {
+		folders := map[string]map[string]object.TreeEntry{}
+		for name, e := range files {
 			if folder, rest, ok := strings.Cut(name, "/"); ok {
 				if folders[folder] == nil {
-					folders[folder] = map[string]string{}
+					folders[folder] = map[string]object.TreeEntry{}
 				}
-				folders[folder][rest] = content
+				folders[folder][rest] = e
 				continue
 			}
-			blob := store.NewEncodedObject()
-			blob.SetType(plumbing.BlobObject)
-			w, _ := blob.Writer()
-			_, _ = w.Write([]byte(content))
-			_ = w.Close()
-			h, err := store.SetEncodedObject(blob)
-			if err != nil {
-				s.tb.Fatal(err)
-			}
-			entries = append(entries, object.TreeEntry{Name: name, Mode: filemode.Regular, Hash: h})
+			e.Name = name
+			entries = append(entries, e)
 		}
 		for name, inner := range folders {
 			entries = append(entries, object.TreeEntry{Name: name, Mode: filemode.Dir, Hash: tree(inner)})

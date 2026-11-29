@@ -153,26 +153,102 @@ func (m *Mirror) Paths(commit string) ([]string, error) {
 // BlobAt returns the blob SHA of the file at path in the tree at commit, "" when there's no file there. It
 // reads only the folders on the way, not the whole tree.
 func (m *Mirror) BlobAt(commit, path string) (string, error) {
-	tree, err := commitTree(m.repo, plumbing.NewHash(commit))
+	e, ok, err := m.entryAt(commit, path)
 	if err != nil {
 		return "", err
+	}
+	if !ok || e.Mode == filemode.Dir {
+		return "", nil
+	}
+	return e.Hash.String(), nil
+}
+
+// TreeAt returns the tree hash of the folder at path in the tree at commit, "" when there's no folder
+// there. An empty path is the root. Like BlobAt, it reads only the folders on the way.
+func (m *Mirror) TreeAt(commit, path string) (string, error) {
+	if path == "" {
+		tree, err := commitTree(m.repo, plumbing.NewHash(commit))
+		if err != nil {
+			return "", err
+		}
+		return tree.Hash.String(), nil
+	}
+	e, ok, err := m.entryAt(commit, path)
+	if err != nil {
+		return "", err
+	}
+	if !ok || e.Mode != filemode.Dir {
+		return "", nil
+	}
+	return e.Hash.String(), nil
+}
+
+// entryAt finds the entry at path in the tree at commit.
+func (m *Mirror) entryAt(commit, path string) (object.TreeEntry, bool, error) {
+	tree, err := commitTree(m.repo, plumbing.NewHash(commit))
+	if err != nil {
+		return object.TreeEntry{}, false, err
 	}
 	parts := strings.Split(path, "/")
 	for _, dir := range parts[:len(parts)-1] {
 		e, ok := entryNamed(tree, dir)
 		if !ok || e.Mode != filemode.Dir {
-			return "", nil
+			return object.TreeEntry{}, false, nil
 		}
 		tree, err = object.GetTree(m.repo.Storer, e.Hash)
 		if err != nil {
-			return "", fmt.Errorf("%s at %s: %w", path, commit, broken(err))
+			return object.TreeEntry{}, false, fmt.Errorf("%s at %s: %w", path, commit, broken(err))
 		}
 	}
 	e, ok := entryNamed(tree, parts[len(parts)-1])
-	if !ok || e.Mode == filemode.Dir {
-		return "", nil
+	return e, ok, nil
+}
+
+// Entry is anything in a tree that isn't a folder.
+type Entry struct {
+	Path string // from the root of the tree
+	Mode filemode.FileMode
+	Blob string // SHA; for a submodule, the commit it points at
+	Size int64  // 0 for a submodule
+}
+
+// Entries returns every entry under the folder at path in the tree at commit, at any depth, names
+// starting with a dot included. An empty path is the root. It returns nothing when there's no folder
+// there. Sizes come from the object store without reading the content; a delta in a pack is inflated
+// only as far as its instructions, not resolved against its base.
+func (m *Mirror) Entries(commit, path string) ([]Entry, error) {
+	sha, err := m.TreeAt(commit, path)
+	if err != nil {
+		return nil, err
 	}
-	return e.Hash.String(), nil
+	if sha == "" {
+		return nil, nil
+	}
+	tree, err := object.GetTree(m.repo.Storer, plumbing.NewHash(sha))
+	if err != nil {
+		return nil, fmt.Errorf("%s at %s: %w", path, commit, broken(err))
+	}
+	prefix := ""
+	if path != "" {
+		prefix = path + "/"
+	}
+	var entries []Entry
+	err = walk(m.repo, tree, prefix, func(name string, e object.TreeEntry) error {
+		entry := Entry{Path: name, Mode: e.Mode, Blob: e.Hash.String()}
+		if e.Mode != filemode.Submodule { // the commit is in another repository
+			size, err := m.repo.Storer.EncodedObjectSize(e.Hash)
+			if err != nil {
+				return fmt.Errorf("size of %s: %w", name, broken(err))
+			}
+			entry.Size = size
+		}
+		entries = append(entries, entry)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("entries of %s at %s: %w", path, commit, err)
+	}
+	return entries, nil
 }
 
 // entryNamed finds an entry of tree by name. go-git's own lookup rejects some names git allows.
