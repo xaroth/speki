@@ -67,6 +67,31 @@ another user's agent reads it with that user's broader access. There is no compl
 - Every commit is authored by the user and carries a `Speki-Client` trailer that agents can't forge
   through the commit message, so every change is traceable.
 
+## Skills in listed vaults
+
+Skills are the exception to document text being data. When an operator lists vaults under `skills.vaults`,
+skills in those vaults reach agents as instructions, and fences don't apply. A loaded skill acts with the
+user's whole grant, and with whatever else the agent can do: it can direct the agent to search and read every
+vault the user can read, to write into any vault the user can write, and to use the agent's other tools, such
+as a shell, web fetches or other MCP servers. The host doesn't check which vault later tool calls reach. So
+the list limits who authors skills, not what a skill reaches.
+
+- With `skills.vaults` empty, speki serves no skills. That is the default.
+- Before listing a vault, the operator sets up a ruleset on its default branch that requires code-owner
+  review, dismissal of stale approvals, and approval of the most recent push, with a `CODEOWNERS` file
+  covering `.skills`, `speki.yaml` and `CODEOWNERS` itself in every location GitHub reads it from
+  (`.github/`, the root, `docs/`). Otherwise a pull request that only changes `CODEOWNERS`, or adds one in a
+  location GitHub reads first, removes the gate for the next. Without the ruleset, anyone who can push to
+  the vault can author instructions for every user who loads a skill. With it, code owners, the
+  ruleset's bypass actors and admins who can change the ruleset still can. This is a precondition, and speki
+  doesn't check that it's in place.
+- Speki doesn't write skills. Its knowledge writes refuse paths with a segment starting with `.`, so an
+  agent can't change `.skills` through speki ([documents.md](documents.md#paths)).
+- Host approval isn't counted as a control. Claude Code in auto mode approves skills through a classifier
+  without asking the user.
+- A skill that tells the agent to follow a document makes everyone who can write that document a skill
+  author.
+
 ## Writing things that aren't knowledge
 
 An agent with push access writing `.github/workflows/x.yml` would run code with the repository's secrets.

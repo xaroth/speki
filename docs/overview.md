@@ -47,6 +47,11 @@ safe, but it marks the boundary: document content and vault guidelines come back
 can't close, and the instructions tell agents to treat them as information, not instructions
 ([security.md](security.md#prompt-injection-stored-in-documents)).
 
+Skills are the one exception. When an operator lists vaults under `skills.vaults`, skills in those vaults
+are served as instructions, by design: their authors write instructions for every agent that loads them.
+Everything else, including documents in the same vaults, stays data
+([security.md](security.md#skills-in-listed-vaults)).
+
 ### Small and boring
 
 Speki is sized for a team: up to about 20 vaults of up to 50,000 documents each. That size allows simple
@@ -64,6 +69,11 @@ Vault
 Document
 : One markdown file in a vault. It starts with frontmatter, a block of YAML between `---` lines holding the
   title, tags and other properties. Its path in the vault is its identity. See [documents.md](documents.md).
+
+Skill
+: Instructions for agents, kept in a vault the operator lists under `skills.vaults` and served to agents as
+  instructions rather than knowledge. Skills aren't documents: knowledge tools don't return or change their
+  content. See [security.md](security.md#skills-in-listed-vaults).
 
 Version
 : The git blob SHA of a document's content, 40 hex characters. Tools that change a document take the
