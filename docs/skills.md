@@ -22,13 +22,15 @@ That's why the operator, not a vault, decides which vaults may serve them.
 
 ## Turning it on
 
-Three things, all needed:
+Both are needed:
 
 1. The operator lists the vault in `skills.vaults` in speki's configuration and restarts speki
    ([running.md](running.md#configuration)).
 2. The vault turns skills on with `skills: {}` in its `speki.yaml` ([vaults.md](vaults.md#spekiyaml)).
-3. The vault has the ruleset [vaults.md](vaults.md#skills) requires, before it's listed. Speki doesn't check
-   that it's there.
+
+Whoever can push to a listed repository can give instructions to every user's agent. Only list
+repositories whose writers you trust. Where that trust isn't there, a code-owner review ruleset adds
+review, at the cost of speki's document writes to that vault ([vaults.md](vaults.md#skills)).
 
 ```yaml
 skills:
@@ -238,6 +240,8 @@ Pass the vault's operator `frontmatter` list as `--allow`. It can't check name c
 which depend on other vaults ([running.md](running.md#linting-skills)).
 
 ## Where problems show
+
+`list` and `guide` show skills lines only in sessions with the `speki:skills` scope.
 
 - [`list`](tools/list.md#skills): per vault, the skills the user is served and every problem, including
   that user's clash and limit reasons.

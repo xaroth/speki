@@ -77,14 +77,16 @@ as a shell, web fetches or other MCP servers. The host doesn't check which vault
 the list limits who authors skills, not what a skill reaches.
 
 - With `skills.vaults` empty, speki serves no skills. That is the default.
-- Before listing a vault, the operator sets up a ruleset on its default branch that requires code-owner
-  review, dismissal of stale approvals, and approval of the most recent push, with a `CODEOWNERS` file
-  covering `.skills`, `speki.yaml` and `CODEOWNERS` itself in every location GitHub reads it from
-  (`.github/`, the root, `docs/`). Otherwise a pull request that only changes `CODEOWNERS`, or adds one in a
-  location GitHub reads first, removes the gate for the next. Without the ruleset, anyone who can push to
-  the vault can author instructions for every user who loads a skill. With it, code owners, the
-  ruleset's bypass actors and admins who can change the ruleset still can. This is a precondition, and speki
-  doesn't check that it's in place.
+- Whoever can push to a listed repository can give instructions to every user's agent. Only list
+  repositories whose writers you trust.
+- Where that trust isn't there, a ruleset on the default branch adds review. It requires code-owner review,
+  dismisses stale approvals and requires approval of the most recent push. `CODEOWNERS` covers `.skills`,
+  `speki.yaml` and `CODEOWNERS` itself, in every location GitHub reads it from (`.github/`, the root,
+  `docs/`). Otherwise a pull request can change or add a `CODEOWNERS` and remove the review for the next
+  one. The ruleset applies to the whole branch, so speki's document writes to that vault fail with
+  `vault_read_only`. Use it for a vault that only holds skills, with `read_only: true`
+  ([vaults.md](vaults.md#skills)). Code owners, bypass actors and admins can still change skills. Speki
+  doesn't check for the ruleset.
 - Speki doesn't write skills. Its knowledge writes refuse paths with a segment starting with `.`, so an
   agent can't change `.skills` through speki ([documents.md](documents.md#paths)).
 - Host approval isn't counted as a control. Claude Code in auto mode approves skills through a classifier

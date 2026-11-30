@@ -140,17 +140,18 @@ A vault can serve skills, instructions agents load through MCP, when the operato
 `skills.vaults` and its `speki.yaml` has `skills: {}`. Skills live under `.skills/<name>/SKILL.md`.
 [skills.md](skills.md) covers the layout, the checks and the clients.
 
-Anyone who can merge into `.skills` writes instructions for every user who loads the skill
-([security.md](security.md#skills-in-listed-vaults)). Before the operator lists a vault, its default branch
-needs a ruleset that:
+Whoever can push to a listed repository can give instructions to every user's agent
+([security.md](security.md#skills-in-listed-vaults)). Only list repositories whose writers you trust.
+
+Where that trust isn't there, add review with a ruleset on the default branch that:
 
 - requires review from code owners;
 - dismisses stale approvals when new commits are pushed;
 - requires approval of the most recent push.
 
-And a `CODEOWNERS` file that covers `.skills`, `speki.yaml` and `CODEOWNERS` itself, in every location
+Add a `CODEOWNERS` file that covers `.skills`, `speki.yaml` and `CODEOWNERS` itself, in every location
 GitHub reads it from: `.github/CODEOWNERS`, `CODEOWNERS` at the root, and `docs/CODEOWNERS`. GitHub uses
-the first it finds, so an uncovered location lets a pull request add a file that replaces the gate.
+the first it finds, so an uncovered location lets a pull request add a file that removes the review.
 
 ```text
 /.skills/            @acme/skill-owners
@@ -160,10 +161,10 @@ the first it finds, so an uncovered location lets a pull request add a file that
 /docs/CODEOWNERS     @acme/skill-owners
 ```
 
-Speki doesn't check that the ruleset exists. Code-owner review comes with requiring pull requests on the
-whole branch, so GitHub refuses speki's direct commits to the vault and agents get `vault_read_only`
-([Branch rules](#branch-rules)). Keep skills in a vault people maintain, and set `read_only: true` so agents
-are told so up front.
+The ruleset applies to the whole branch, so speki's document writes to that vault fail with
+`vault_read_only` ([Branch rules](#branch-rules)). Use it for a vault that only holds skills, with
+`read_only: true`. Code owners, bypass actors and admins can still change skills. Speki doesn't check for
+the ruleset.
 
 Turning skills on in a vault that already has a `.skills` folder serves whatever is in it. Review the folder
 first.
