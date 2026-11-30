@@ -93,6 +93,19 @@ the list limits who authors skills, not what a skill reaches.
   ([access.md](access.md#scopes)).
 - A skill that tells the agent to follow a document makes everyone who can write that document a skill
   author.
+- Speki refuses skill text that GitHub doesn't show in a diff or rendered view: control, format and
+  unassigned characters, HTML comments, link reference and footnote definitions
+  ([skills.md](skills.md#what-speki-checks)). Link titles and image alt text still show only on hover on
+  GitHub, so reviewers have to read the raw file.
+- Digests in `skills/list` are unsigned and come from the same server as the files, so they catch
+  corruption and stale caches, not a compromised speki.
+- Removing a skill, or a vault from the list, doesn't take back what clients already fetched.
+
+How fast a change reaches users: a merged change to `.skills` or to the `skills` block in `speki.yaml`
+takes effect at the vault's next sync, within a minute (`sync.poll_interval`). Clients may keep each answer
+for its `ttlMs` of 60 seconds on top. A change to `skills.vaults` takes effect at the restart that loads it.
+A user who loses read access keeps it for up to the 5 minutes access is cached
+([access.md](access.md#caching-and-how-fast-access-changes)), plus the 60 seconds.
 
 ## Writing things that aren't knowledge
 

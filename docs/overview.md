@@ -73,7 +73,7 @@ Document
 Skill
 : Instructions for agents, kept in a vault the operator lists under `skills.vaults` and served to agents as
   instructions rather than knowledge. Skills aren't documents: knowledge tools don't return or change their
-  content. See [security.md](security.md#skills-in-listed-vaults).
+  content. See [skills.md](skills.md) and [security.md](security.md#skills-in-listed-vaults).
 
 Version
 : The git blob SHA of a document's content, 40 hex characters. Tools that change a document take the

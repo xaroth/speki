@@ -13,6 +13,7 @@ How speki works:
 - [changes.md](changes.md): how a change becomes a commit: versions, conflicts, lost answers, catching up
 - [search.md](search.md): how search matches, corrects and ranks, and why it's SQLite FTS5
 - [query.md](query.md): the views agents can query with SQL, and the sandbox that keeps them in their vaults
+- [skills.md](skills.md): serving skills from vaults over MCP: turning it on, layout, checks, clients
 - [access.md](access.md): signing in, who gets in, permissions, tokens and refreshing
 - [security.md](security.md): the threats speki is designed against, and what answers each
 
