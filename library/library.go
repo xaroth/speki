@@ -69,9 +69,13 @@ type Library struct {
 
 	// skillBuilds limits concurrent skills catalog builds. Separate from opening: builds run under the
 	// sync lock, which must never wait for an opening slot.
-	skillBuilds *semaphore.Weighted
-	skillsMu    sync.Mutex
-	skillIDs    []int64 // the repository each Options.Skills entry is bound to; 0 until discovery sees it
+	skillBuilds  *semaphore.Weighted
+	skillsMu     sync.Mutex
+	skillIDs     []int64 // the repository each Options.Skills entry is bound to; 0 if none
+	skillWarned  []bool  // per entry: a warning about its binding was logged
+	skillsFrozen bool    // set after the first discovery round: no more binding
+	// skillBlob reads a blob for a skills catalog; tests replace it to fail a build.
+	skillBlob func(m *gitsync.Mirror, sha string) ([]byte, error)
 
 	// changed is a broadcast: closing it wakes every waiter at once, which a sync.Cond can't do for
 	// waiters that also watch a context. changedMu guards the variable, not the waiting.
@@ -100,6 +104,8 @@ func New(github githubAPI, opts Options, logger *slog.Logger) *Library {
 
 		skillBuilds: semaphore.NewWeighted(int64(opts.Opening)),
 		skillIDs:    make([]int64, len(opts.Skills)),
+		skillWarned: make([]bool, len(opts.Skills)),
+		skillBlob:   (*gitsync.Mirror).Blob,
 	}
 }
 
@@ -186,6 +192,7 @@ func (l *Library) restore(ctx context.Context, id int64) (*Vault, error) {
 		Bytes:     stats.Bytes,
 	}
 	v.mu.Unlock()
+	l.bind(ctx, info)
 	// Documents are served without skills when this fails; the next sync tries again.
 	err = l.refreshSkills(ctx, v, v.index.Commit())
 	if err != nil {
@@ -207,7 +214,7 @@ func (l *Library) Update(ctx context.Context, changes vault.Changes) {
 				l.background.Go(func() { l.reclone(ctx, v) })
 				continue
 			}
-			if _, listed := l.listed(info.Name); listed != (v.skills.Load() != nil) {
+			if l.skillsStale(v, info) {
 				l.background.Go(func() { l.refreshSkillsLater(ctx, v) })
 			}
 			continue

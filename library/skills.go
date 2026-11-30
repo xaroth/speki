@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -26,6 +27,7 @@ type catalog struct {
 	tree   string // of the skills folder, "" without one
 	config string // speki.yaml's blob SHA, "" without one
 	off    bool   // speki.yaml doesn't turn skills on
+	allow  []string
 	result skills.Result
 }
 
@@ -46,8 +48,21 @@ func (l *Library) listed(name string) (int, bool) {
 	return 0, false
 }
 
-// bind ties a listed name to the first repository discovery finds under it, for the life of the process,
-// so a different repository taking the name later serves no skills.
+// entry returns the operator's entry a vault serves skills under: the one its current name is listed
+// as, if that name is bound to the vault's repository.
+func (l *Library) entry(repoID int64, name string) (int, bool) {
+	i, ok := l.listed(name)
+	if !ok {
+		return 0, false
+	}
+	l.skillsMu.Lock()
+	defer l.skillsMu.Unlock()
+	return i, l.skillIDs[i] == repoID
+}
+
+// bind ties a listed name to the repository found under it at start: restored from disk, or reported by
+// the first discovery round. After FreezeSkills nothing is bound, so a repository that takes a listed
+// name later, or a listed repository that appears later, serves no skills until a restart.
 func (l *Library) bind(ctx context.Context, info vault.Vault) {
 	i, ok := l.listed(info.Name)
 	if !ok {
@@ -55,16 +70,43 @@ func (l *Library) bind(ctx context.Context, info vault.Vault) {
 	}
 	l.skillsMu.Lock()
 	bound := l.skillIDs[i]
-	if bound == 0 {
+	frozen := l.skillsFrozen
+	if bound == 0 && !frozen {
 		l.skillIDs[i] = info.RepoID
+	}
+	warn := !l.skillWarned[i] && (bound == 0 && frozen || bound != 0 && bound != info.RepoID)
+	if warn {
+		l.skillWarned[i] = true
 	}
 	l.skillsMu.Unlock()
 	switch {
-	case bound == 0:
+	case bound == 0 && !frozen:
 		l.logger.InfoContext(ctx, "skills vault bound to its repository", "vault", info.Name, "repo_id", info.RepoID)
-	case bound != info.RepoID:
+	case !warn:
+	case bound == 0:
+		l.logger.WarnContext(ctx, "a listed skills vault appeared after start; it serves no skills until a restart",
+			"vault", info.Name, "repo_id", info.RepoID)
+	default:
 		l.logger.WarnContext(ctx, "a listed skills vault's name now belongs to another repository; it serves no skills",
 			"vault", info.Name, "repo_id", info.RepoID, "bound_repo_id", bound)
+	}
+}
+
+// FreezeSkills ends binding listed names to repositories. The service calls it after the first discovery
+// round. Listed names with no repository by then serve no skills until a restart.
+func (l *Library) FreezeSkills(ctx context.Context) {
+	l.skillsMu.Lock()
+	l.skillsFrozen = true
+	var missing []string
+	for i, id := range l.skillIDs {
+		if id == 0 && !l.skillWarned[i] {
+			l.skillWarned[i] = true
+			missing = append(missing, l.opts.Skills[i].Repo)
+		}
+	}
+	l.skillsMu.Unlock()
+	for _, name := range missing {
+		l.logger.WarnContext(ctx, "a listed skills vault wasn't found at start; it serves no skills until a restart", "vault", name)
 	}
 }
 
@@ -103,14 +145,19 @@ func (v *Vault) Skills() (skills.Result, bool) {
 // folder or speki.yaml changed since the last build. A failure leaves the vault with no catalog, so it
 // serves no skills until a later sync builds one. Called with syncMu held.
 func (l *Library) refreshSkills(ctx context.Context, v *Vault, commit string) error {
-	name := v.Info().Name
-	i, ok := l.listed(name)
+	info := v.Info()
+	name := info.Name
+	i, ok := l.entry(info.RepoID, name)
 	if !ok {
 		v.skills.Store(nil)
 		v.setSkillCounts(0, 0)
 		return nil
 	}
+	allow := l.opts.Skills[i].Frontmatter
 	old := v.skills.Load()
+	if old != nil && !slices.Equal(old.allow, allow) {
+		old = nil // listed under another entry since: rebuild
+	}
 	if old != nil && old.commit == commit {
 		return nil
 	}
@@ -142,10 +189,10 @@ func (l *Library) refreshSkills(ctx context.Context, v *Vault, commit string) er
 
 	err = l.skillBuilds.Acquire(ctx, 1)
 	if err != nil {
-		return fail(err)
+		return fmt.Errorf("skills catalog: %w", err) // nothing failed: the catalog there stays
 	}
 	defer l.skillBuilds.Release(1)
-	c, err := buildCatalog(v.mirror, commit, tree, config, l.opts.Skills[i].Frontmatter)
+	c, err := buildCatalog(v.mirror, l.skillBlob, commit, tree, config, allow)
 	if err != nil {
 		return fail(err)
 	}
@@ -160,11 +207,16 @@ func (l *Library) refreshSkills(ctx context.Context, v *Vault, commit string) er
 }
 
 // buildCatalog reads a listed vault's skills at commit. Called with gitMu held.
-func buildCatalog(m *gitsync.Mirror, commit, tree, config string, allow []string) (*catalog, error) {
-	c := &catalog{commit: commit, tree: tree, config: config}
+func buildCatalog(
+	m *gitsync.Mirror,
+	blob func(*gitsync.Mirror, string) ([]byte, error),
+	commit, tree, config string,
+	allow []string,
+) (*catalog, error) {
+	c := &catalog{commit: commit, tree: tree, config: config, allow: allow}
 	reason := noSkillsBlock
 	if config != "" {
-		raw, err := m.Blob(config)
+		raw, err := blob(m, config)
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", vault.ConfigFile, err)
 		}
@@ -195,7 +247,7 @@ func buildCatalog(m *gitsync.Mirror, commit, tree, config string, allow []string
 	}
 	c.result, err = skills.Validate(skills.Input{
 		Entries: entries,
-		Read:    func(e skills.Entry) ([]byte, error) { return m.Blob(e.SHA) },
+		Read:    func(e skills.Entry) ([]byte, error) { return blob(m, e.SHA) },
 		Version: func(folder string) (string, error) { return m.TreeAt(commit, folder) },
 		Allow:   allow,
 	})
@@ -220,8 +272,19 @@ func kind(mode filemode.FileMode) skills.Kind {
 	return 0
 }
 
-// refreshSkillsLater builds or drops a vault's catalog after a rename moved it onto or off the operator's
-// list, outside the discovery round.
+// skillsStale reports whether a vault's catalog no longer fits its details: it serves skills under its
+// name and has no catalog, or one built for another entry's frontmatter keys, or it doesn't and has one.
+func (l *Library) skillsStale(v *Vault, info vault.Vault) bool {
+	c := v.skills.Load()
+	i, serves := l.entry(info.RepoID, info.Name)
+	if !serves || c == nil {
+		return serves != (c != nil)
+	}
+	return !slices.Equal(c.allow, l.opts.Skills[i].Frontmatter)
+}
+
+// refreshSkillsLater builds or drops a vault's catalog after a rename moved it onto or off the name it's
+// bound to, outside the discovery round.
 func (l *Library) refreshSkillsLater(ctx context.Context, v *Vault) {
 	if v.syncMu.LockContext(ctx) != nil {
 		return

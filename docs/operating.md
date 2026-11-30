@@ -189,6 +189,19 @@ Every tool call logs one line at the end with the request ID, GitHub login, clie
 and duration. Background work logs discovery changes, sync results, index builds, skills catalog builds
 (skills served and problems; a warning when a listed vault has no valid `skills` block) and failures, per vault.
 
+Each vault in `skills.vaults` is bound to the repository found under its name at start, from disk or the
+first discovery round. Speki logs `skills vault bound to its repository` with the name and repository ID, and
+warns once per listed name when:
+
+- `a listed skills vault wasn't found at start`: no repository had the name by the end of the first round;
+- `a listed skills vault appeared after start`: a repository took the name later;
+- `a listed skills vault's name now belongs to another repository`: the name now points at a repository
+  other than the bound one.
+
+In each case the name serves no skills. A listed repository that appears after start, or is renamed onto a
+listed name, needs a restart to serve skills. A bound repository renamed off its listed name serves no skills
+while it has another name.
+
 Logs never contain tokens, codes, cookies, document content or SQL. As a safety net under that rule, attributes
 with names like `token`, `code`, `content` or `sql` are redacted.
 

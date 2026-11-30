@@ -40,7 +40,7 @@ func (l *Library) publish() {
 		if !s.Fresh.IsZero() {
 			vaultFresh.WithLabelValues(s.Name).Set(float64(s.Fresh.Unix()))
 		}
-		if _, ok := l.listed(s.Name); ok {
+		if _, ok := l.entry(s.RepoID, s.Name); ok {
 			vaultSkills.WithLabelValues(s.Name).Set(float64(s.Skills))
 			vaultSkillProblems.WithLabelValues(s.Name).Set(float64(s.SkillProblems))
 		}
