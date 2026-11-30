@@ -46,7 +46,7 @@ Skills: 2 served as MCP skills, not searchable
   skill://acme/skills/deploy/SKILL.md  version 4b825dc642cb6eb9a060e54bf8d69288fbee4904  description 112 characters
   skill://acme/skills/review/SKILL.md  version 9c1185a5c5e9fc54612808977ee8f548b2258d31  description 87 characters
 Skills not served:
-  .skills/Lint/SKILL.md:2: frontmatter name: must be lower-case letters and digits, in groups joined by single dashes, at most 64 characters
+  .skills/lint/SKILL.md:5: frontmatter metadata.version: floats aren't allowed; quote the value
   .skills/oncall: name served by acme/platform-skills
 Hide one skill: deny Skill(<your name for this server>:<skill>)
 Skills change through a pull request to the vault's .skills folder, not the document tools.

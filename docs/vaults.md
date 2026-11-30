@@ -54,7 +54,7 @@ repositories:
 | `format` | no | `okf` for a vault in the Open Knowledge Format, with the write rules in [okf.md](okf.md). Missing or `speki` means speki's own |
 | `frontmatter.allow` | no | Frontmatter keys agents may set on top of the core fields. At most 50; `created` and `updated` can't be listed. Returned by `guide` |
 | `repositories` | no | The code repositories the vault's knowledge is about. At most 50. See [Repositories](#repositories) |
-| `skills` | no | `skills: {}` turns skills on, for a vault the operator lists in `skills.vaults`. The block has no settings; any key in it, or `skills:` without a value, is an error that turns skills off and leaves the rest of the file in effect |
+| `skills` | no | `skills: {}` turns skills on, for a vault the operator lists in `skills.vaults` ([Skills](#skills)). The block has no settings; any key in it, or `skills:` without a value, is an error that turns skills off and leaves the rest of the file in effect |
 
 The length limits keep `guide` readable when a user has many vaults. Speki ignores unknown keys, so a
 newer `speki.yaml` doesn't break an older speki.
@@ -133,6 +133,41 @@ with a push ruleset that restricts its path. Speki only writes `.md` files, so t
 it for documentation people write for agents. People keep editing it in git as usual. `guide` and `list`
 mark the vault as maintained by people, so agents suggest changes to the user instead. A read-only vault
 can't also set `writers`.
+
+## Skills
+
+A vault can serve skills, instructions agents load through MCP, when the operator lists it in
+`skills.vaults` and its `speki.yaml` has `skills: {}`. Skills live under `.skills/<name>/SKILL.md`.
+[skills.md](skills.md) covers the layout, the checks and the clients.
+
+Whoever can push to a listed repository can give instructions to every user's agent
+([security.md](security.md#skills-in-listed-vaults)). Only list repositories whose writers you trust.
+
+Where that trust isn't there, add review with a ruleset on the default branch that:
+
+- requires review from code owners;
+- dismisses stale approvals when new commits are pushed;
+- requires approval of the most recent push.
+
+Add a `CODEOWNERS` file that covers `.skills`, `speki.yaml` and `CODEOWNERS` itself, in every location
+GitHub reads it from: `.github/CODEOWNERS`, `CODEOWNERS` at the root, and `docs/CODEOWNERS`. GitHub uses
+the first it finds, so an uncovered location lets a pull request add a file that removes the review.
+
+```text
+/.skills/            @acme/skill-owners
+/speki.yaml          @acme/skill-owners
+/CODEOWNERS          @acme/skill-owners
+/.github/CODEOWNERS  @acme/skill-owners
+/docs/CODEOWNERS     @acme/skill-owners
+```
+
+The ruleset applies to the whole branch, so speki's document writes to that vault fail with
+`vault_read_only` ([Branch rules](#branch-rules)). Use it for a vault that only holds skills, with
+`read_only: true`. Code owners, bypass actors and admins can still change skills. Speki doesn't check for
+the ruleset.
+
+Turning skills on in a vault that already has a `.skills` folder serves whatever is in it. Review the folder
+first.
 
 ## What speki reads from a vault
 

@@ -130,13 +130,23 @@ The token's scopes record what the user chose on the consent page:
 | `speki:skills` | when `skills.vaults` isn't empty and the user leaves "Load skills from vaults" ticked |
 
 A client that names no speki scope in its request gets all the choices. One that names some is offered no
-more than those: `speki:read` alone offers neither write nor skills, and a request without `speki:skills`
-gets no checkbox. Scopes speki doesn't know are ignored, and `speki:skills` counts as unknown while
-`skills.vaults` is empty; it is then also missing from `scopes_supported` in the metadata.
+more than those: `speki:read` alone offers neither write nor skills, and a request that names other speki
+scopes but not `speki:skills` gets no checkbox. Scopes speki doesn't know are ignored, and `speki:skills`
+counts as unknown while `skills.vaults` is empty; it is then also missing from `scopes_supported` in the
+metadata.
 
 A session without `speki:skills` is served no skills. Tokens issued before skills were served lack the
 scope; the user gets it by signing in again. When the operator empties `skills.vaults`, tokens that carry
 the scope get no skills either.
+
+## Skills
+
+The operator decides which vaults may serve skills, in `skills.vaults` ([skills.md](skills.md)). A vault
+serves them only when it's on that list and turns skills on in its `speki.yaml`. Who gets a vault's skills
+then follows GitHub, like its documents: a user is served the skills of the listed vaults they can read
+with the vault's `read_role` and `readers`, if their session has `speki:skills`. There's no narrower
+audience per skill; a narrower audience needs a narrower repository. Which skill wins a name clash, and
+which fall past the limit of 100, depends on the vaults each user can read.
 
 ## Caching and how fast access changes
 

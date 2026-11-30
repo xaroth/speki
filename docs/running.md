@@ -252,8 +252,9 @@ For local development, `public_url` may be `http://localhost:<port>` or `http://
 ## Linting skills
 
 `speki skills lint [--allow <keys>] <dir>` checks the skills in a local vault checkout with the rules speki
-applies when it serves them, so authors can run it in CI. `<dir>` is the vault root; a path ending in `.skills`
-is read as that folder, with its parent as the root. It needs no configuration.
+applies when it serves them ([skills.md](skills.md#what-speki-checks)), so authors can run it in CI.
+`<dir>` is the vault root; a path ending in `.skills` is read as that folder, with its parent as the root.
+It needs no configuration.
 
 ```sh
 speki skills lint --allow allowed-tools .
@@ -311,7 +312,7 @@ read, so a config file baked into an image can be overridden at deploy time.
 | `instance.description` | none | What belongs in this speki, at most 300 characters. Opens the agents' instructions |
 | `sqlite.memory_limit_mib` | `1024` | SQLite's memory limit for the whole process. 128 to 1048576 |
 | `sqlite.query_memory_mib` | `384` | Where agents' SQL queries are stopped. At most 3/4 of the limit |
-| `skills.vaults` | none | The vaults that may serve skills, each a `repo` (`owner/repo`, any case, listed once) with an optional `frontmatter` list of extra keys its skills may use (lower-case letters, digits and dashes). Order decides which vault wins when two have a skill of the same name. Empty: skills are off. File only, no environment variable |
+| `skills.vaults` | none | The vaults that may serve skills, each a `repo` (`owner/repo`, any case, listed once) with an optional `frontmatter` list of extra keys its skills may use (lower-case letters, digits and dashes). Order decides which vault wins when two have a skill of the same name. Empty: skills are off. Set in the file only: `SPEKI_SKILLS_VAULTS` set to an empty value clears the list, any other value is an error. See [skills.md](skills.md) |
 
 Without `instance`, speki calls itself `speki` and describes itself as the team's knowledge base. Set it when
 people may connect to more than one speki, so their agents know which one to search and where to write.
