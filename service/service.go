@@ -191,6 +191,7 @@ func New(cfg Config, logger *slog.Logger) (*Service, error) {
 		resolver,
 		kb,
 		cfg.Instance.identity(),
+		mcpserver.Options{Skills: len(cfg.Skills.Vaults) > 0},
 		cfg.Version,
 		logger,
 	)

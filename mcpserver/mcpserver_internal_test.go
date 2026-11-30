@@ -11,7 +11,7 @@ import (
 func TestLimiterDropsIdle(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		s := New(nil, nil, nil, Identity{}, "test", slog.New(slog.DiscardHandler))
+		s := New(nil, nil, nil, Identity{}, Options{}, "test", slog.New(slog.DiscardHandler))
 		s.limiter(1)
 		s.limiter(2)
 		time.Sleep(limiterIdle / 2)

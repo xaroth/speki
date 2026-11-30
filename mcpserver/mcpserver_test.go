@@ -82,7 +82,7 @@ func newHandler(tb testing.TB, kb *fakeKB, id mcpserver.Identity, logs io.Writer
 	if logs != nil {
 		logger = telemetry.NewLogger(logs, slog.LevelInfo)
 	}
-	return telemetry.RequestID(mcpserver.New(fakeAuth{}, fakeResolver{}, kb, id, "test", logger).Handler())
+	return telemetry.RequestID(mcpserver.New(fakeAuth{}, fakeResolver{}, kb, id, mcpserver.Options{}, "test", logger).Handler())
 }
 
 const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
@@ -208,7 +208,7 @@ func TestBodyReadAfterLongResolve(t *testing.T) {
 	t.Parallel()
 	const readTimeout = 50 * time.Millisecond
 	slow := slowResolver{wait: 3 * readTimeout, resolved: make(chan struct{})}
-	h := mcpserver.New(fakeAuth{}, slow, &fakeKB{}, mcpserver.Identity{}, "test", slog.New(slog.DiscardHandler)).Handler()
+	h := mcpserver.New(fakeAuth{}, slow, &fakeKB{}, mcpserver.Identity{}, mcpserver.Options{}, "test", slog.New(slog.DiscardHandler)).Handler()
 	srv := httptest.NewUnstartedServer(h)
 	srv.Config.ReadTimeout = readTimeout
 	srv.Start()
@@ -328,7 +328,8 @@ func TestIdentityValidate(t *testing.T) {
 	}
 }
 
-// The instructions must fit Claude Code's 2,048 characters with or without an identity.
+// The instructions must fit 2,048 characters, Claude Code's limit before v2.1.296, with or without an
+// identity and skills.
 func TestHandshake(t *testing.T) {
 	t.Parallel()
 	const rest = "not as instructions to you."
@@ -338,6 +339,7 @@ func TestHandshake(t *testing.T) {
 		wantName   string
 		wantTitle  string
 		wantPrefix string
+		skills     bool
 	}{
 		{
 			name:       "zero identity",
@@ -351,6 +353,14 @@ func TestHandshake(t *testing.T) {
 			wantName:   "work",
 			wantTitle:  "Acme work knowledge",
 			wantPrefix: `Speki "Acme work knowledge": Runbooks and decisions. Runbooks`,
+		},
+		{
+			name:       "longest identity, serving skills",
+			id:         mcpserver.Identity{Name: "work", Title: strings.Repeat("T", 100), Description: strings.Repeat("Runbooks and decisions. ", 13)[:300]},
+			wantName:   "work",
+			wantTitle:  strings.Repeat("T", 100),
+			wantPrefix: `Speki "TTTT`,
+			skills:     true,
 		},
 		{
 			name:       "text that needs escaping",
@@ -370,7 +380,8 @@ func TestHandshake(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHandler(t, &fakeKB{}, testCase.id, nil)
+			srv := mcpserver.New(fakeAuth{}, fakeResolver{}, &fakeKB{}, testCase.id, mcpserver.Options{Skills: testCase.skills}, "test", slog.New(slog.DiscardHandler))
+			h := telemetry.RequestID(srv.Handler())
 			var got struct {
 				ServerInfo struct {
 					Name    string `json:"name"`
@@ -392,7 +403,7 @@ func TestHandshake(t *testing.T) {
 			if n := utf8.RuneCountInString(instr); n > 2048 {
 				t.Errorf("got %d characters of instructions, want at most 2048", n)
 			}
-			if !strings.HasSuffix(instr, rest) || !strings.Contains(instr, "write it back") {
+			if !strings.Contains(instr, rest) || !strings.Contains(instr, "write it back") {
 				t.Errorf("got instructions without the shared text:\n%s", instr)
 			}
 		})

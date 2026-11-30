@@ -15,3 +15,14 @@ var toolDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 	Help:    "How long tool calls take.",
 	Buckets: prometheus.DefBuckets,
 }, []string{"tool"})
+
+var skillRequests = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "speki_skill_requests_total",
+	Help: "Skills requests (skills/list, skills/get, resources/read), by method and outcome: ok, or the error code.",
+}, []string{"method", "outcome"})
+
+// skillMDFetches counts host loads, verification and refetches, not model invocations.
+var skillMDFetches = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "speki_skill_md_fetches_total",
+	Help: "SKILL.md reads through resources/read.",
+})

@@ -40,9 +40,16 @@ func (s *Server) guide(ctx context.Context, g *access.Grant, _ GuideInput) (Guid
 	if served(vaults) == 0 {
 		b.WriteString("\nNone is ready yet. Try again in a minute.\n")
 	}
+	if s.skills && !g.SkillsSession() {
+		b.WriteString("\nSkills: this speki serves skills from vaults, but this session was connected without them. To get them, the user reconnects speki and keeps \"Load skills from vaults\" ticked.\n")
+	}
+	reports := s.skillReports(ctx, g)
 	for i, v := range out.Vaults {
 		fmt.Fprintf(&b, "\n### %s\n\n", oneLine(v.Vault))
 		writeVaultDetails(&b, v)
+		if r, ok := reports[strings.ToLower(v.Vault)]; ok && v.State == "" {
+			writeSkills(&b, r, false)
+		}
 		if v.Format == "okf" {
 			b.WriteString("Format: Open Knowledge Format (OKF), see below\n")
 		}

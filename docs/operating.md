@@ -186,7 +186,9 @@ it's a plain token of at most 64 characters, otherwise generated. It's in every 
 agents, and on traces, so a user can hand it to whoever runs speki.
 
 Every tool call logs one line at the end with the request ID, GitHub login, client, tool, vault, path, outcome
-and duration. Background work logs discovery changes, sync results, index builds, skills catalog builds
+and duration. Every skills request (`skills/list`, `skills/get`, a `skill://` read) logs `skills request` with
+the method instead of the tool, the vault and the skill's path (`<skill>/<file>`), or the URI as asked when
+the user isn't served it. Background work logs discovery changes, sync results, index builds, skills catalog builds
 (skills served and problems; a warning when a listed vault has no valid `skills` block) and failures, per vault.
 
 Each vault in `skills.vaults` is bound to the repository found under its name at start, from disk or the
@@ -211,6 +213,8 @@ with names like `token`, `code`, `content` or `sql` are redacted.
 |---|---|---|
 | `speki_tool_calls_total` | counter | `tool`, `outcome` (`ok`, an error code, `timeout`, `canceled`) |
 | `speki_tool_duration_seconds` | histogram | `tool` |
+| `speki_skill_requests_total` | counter | `method` (`skills/list`, `skills/get`, `resources/read`), `outcome` (`ok`, `not_found`, `invalid`, `timeout`, `canceled`, `unavailable`) |
+| `speki_skill_md_fetches_total` | counter | `SKILL.md` reads: host loads, verification and refetches, not model invocations |
 | `speki_github_requests_total` | counter | `kind` (app, installation, user, oauth), `status` (the HTTP status, or `error` when no answer came) |
 | `speki_github_shared_reads_total` | counter | `call` (installations, repositories, branch_head), `result` (`hit`: another instance's answer; `fetched`: asked GitHub and shared; `stale`: another instance was asking, so an older answer was used; `direct`: nothing to share, asked GitHub). Only with Redis |
 | `speki_github_rate_remaining` | gauge | `kind`. For installations, the lowest across installations heard from recently |
@@ -238,7 +242,7 @@ polling and discovery reads are shared, so several instances use about as much a
 ## Traces
 
 Off by default. With `telemetry.tracing: true`, speki sends OpenTelemetry traces over OTLP/HTTP to wherever
-the standard `OTEL_EXPORTER_OTLP_*` variables point. There's a span per request, tool call, GitHub request,
+the standard `OTEL_EXPORTER_OTLP_*` variables point. There's a span per request, tool call, skills request, GitHub request,
 search, query, index update and sync. Spans follow the logging rules, and leave out query strings, because the
 GitHub sign-in callback carries its code there. Speki doesn't send its trace context to GitHub.
 
