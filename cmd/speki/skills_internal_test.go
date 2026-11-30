@@ -3,10 +3,15 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/xaroth/speki/library/skills"
 )
 
 const basicSkill = "---\nname: basic\ndescription: Use when you need a basic example.\n---\n\n# Basic\n"
@@ -58,7 +63,13 @@ func TestRunSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	linkedFolder := writeVault(t, map[string]string{".skills/basic/SKILL.md": basicSkill})
+	err = os.Symlink(filepath.Join(clean, ".skills", "basic"), filepath.Join(linkedFolder, ".skills", "other"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	noSkills := writeVault(t, map[string]string{"docs/index.md": "No skills.\n"})
+	fileTop := writeVault(t, map[string]string{".skills": "Not a folder.\n"})
 
 	testCases := []struct {
 		name       string
@@ -100,10 +111,33 @@ func TestRunSkills(t *testing.T) {
 			wantStdout: ".skills/basic/link.md: symlinks aren't allowed; commit the file itself\n0 valid skills, 1 problem\n",
 		},
 		{
+			name:       "symlinked skill folder",
+			args:       []string{"lint", linkedFolder},
+			wantCode:   exitProblems,
+			wantStdout: ".skills/other: skill folders must be plain folders; symlinks and submodules aren't followed\n1 valid skill, 1 problem\n",
+		},
+		{
 			name:       "symlinked .skills",
 			args:       []string{"lint", linkedTop},
 			wantCode:   exitUsage,
-			wantStderr: "symlinks aren't followed",
+			wantStderr: ".skills is a symlink; symlinks aren't followed",
+		},
+		{
+			name:       ".skills is a file",
+			args:       []string{"lint", fileTop},
+			wantCode:   exitUsage,
+			wantStderr: ".skills isn't a folder\n",
+		},
+		{
+			name:       "duplicate allowed key",
+			args:       []string{"lint", "--allow", "hooks,hooks", hooks},
+			wantCode:   exitUsage,
+			wantStderr: "key hooks is listed twice",
+		},
+		{
+			name:       "skills help",
+			args:       []string{"-h"},
+			wantStderr: "Usage: speki skills lint",
 		},
 		{
 			name:       "missing dir",
@@ -176,5 +210,42 @@ func TestRunSkills(t *testing.T) {
 				t.Errorf("got stderr %q, want it to contain %q", got, testCase.wantStderr)
 			}
 		})
+	}
+}
+
+func TestLint_readError(t *testing.T) {
+	t.Parallel()
+	root := writeVault(t, map[string]string{".skills/basic/SKILL.md": basicSkill})
+	in, err := localInput(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Read = func(skills.Entry) ([]byte, error) { return nil, fs.ErrPermission }
+	var stdout, stderr bytes.Buffer
+
+	code := lint(in, &stdout, &stderr)
+
+	if code != exitUsage {
+		t.Errorf("got exit code %d, want %d", code, exitUsage)
+	}
+	if got := stdout.String(); got != "" {
+		t.Errorf("got stdout %q, want none", got)
+	}
+	if got, want := stderr.String(), "speki: read .skills/basic/SKILL.md: permission denied\n"; got != want {
+		t.Errorf("got stderr %q, want %q", got, want)
+	}
+}
+
+func TestRun_help(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+
+	err := run(t.Context(), []string{"--help"}, nil, &stdout, &stderr)
+
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Errorf("got error %v, want flag.ErrHelp", err)
+	}
+	if got := stderr.String(); !strings.Contains(got, "speki skills lint [--allow <keys>] <dir>") {
+		t.Errorf("got stderr %q, want it to mention speki skills lint", got)
 	}
 }

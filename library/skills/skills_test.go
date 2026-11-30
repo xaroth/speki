@@ -255,6 +255,19 @@ func TestValidate_beforeRead(t *testing.T) {
 			want:    []skills.Problem{{Folder: ".skills/a", File: ".skills/a/sub", Reason: "submodules aren't allowed"}},
 		},
 		{
+			name: "symlinked skill folder",
+			entries: []skills.Entry{
+				{Path: ".skills/README.md", Kind: skills.KindFile, Size: 5},
+				{Path: ".skills/b", Kind: skills.KindSymlink, Size: 9},
+			},
+			want: []skills.Problem{{Folder: ".skills/b", Reason: "skill folders must be plain folders; symlinks and submodules aren't followed"}},
+		},
+		{
+			name:    "submodule as skill folder",
+			entries: []skills.Entry{{Path: ".skills/b", Kind: skills.KindSubmodule}},
+			want:    []skills.Problem{{Folder: ".skills/b", Reason: "skill folders must be plain folders; symlinks and submodules aren't followed"}},
+		},
+		{
 			name:    "file over 1 MiB",
 			entries: []skills.Entry{skill, {Path: ".skills/a/big.md", Kind: skills.KindFile, Size: 1<<20 + 1}},
 			want:    []skills.Problem{{Folder: ".skills/a", File: ".skills/a/big.md", Reason: "over the limit of 1 MiB per file"}},

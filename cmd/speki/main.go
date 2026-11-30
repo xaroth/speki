@@ -40,6 +40,10 @@ func main() {
 func run(ctx context.Context, args, environ []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("speki", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, "Usage: speki [--config <file>] [--version]\n       speki skills lint [--allow <keys>] <dir>\n\nFlags:\n")
+		flags.PrintDefaults()
+	}
 	configPath := flags.String("config", "", "path to the YAML configuration file (default $"+configEnv+", then "+defaultConfigPath+")")
 	showVersion := flags.Bool("version", false, "print the version and exit")
 	err := flags.Parse(args)

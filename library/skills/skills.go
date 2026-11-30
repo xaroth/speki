@@ -177,7 +177,8 @@ func validate(in Input, lim limits) (Result, error) {
 }
 
 // group sorts entries into skill folders, by name. Files directly in Dir belong to no skill and are
-// ignored, except a SKILL.md, which is reported.
+// ignored, except a SKILL.md, which is reported. Symlinks and submodules directly in Dir are reported too:
+// they may be meant as skill folders, and would otherwise vanish silently.
 func group(entries []Entry) ([]*folder, []Problem, error) {
 	byName := make(map[string]*folder)
 	var problems []Problem
@@ -188,6 +189,13 @@ func group(entries []Entry) ([]*folder, []Problem, error) {
 		}
 		name, _, inFolder := strings.Cut(rel, "/")
 		if !inFolder {
+			if e.Kind != KindFile && e.Kind != KindExecutable {
+				problems = append(problems, Problem{
+					Folder: safe(e.Path),
+					Reason: "skill folders must be plain folders; symlinks and submodules aren't followed",
+				})
+				continue
+			}
 			if rel == skillFile {
 				problems = append(problems, Problem{
 					Folder: Dir,

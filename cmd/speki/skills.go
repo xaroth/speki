@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/xaroth/speki/library/skills"
@@ -29,11 +30,9 @@ itself is read as its parent. Exit status: 0 when clean, 1 on any problem, 2 on 
 errors.
 
 Lint reads the files on disk, including ones git ignores or that aren't committed. It doesn't
-follow symlinks and reports them. It can't detect submodules, which speki refuses when serving.
-It can't check name clashes with other vaults or the limit of 100 skills per user, which depend
-on other vaults.
-
-Flags:
+follow symlinks: a symlinked skill folder or file is a problem, a symlinked .skills folder an
+error. It can't detect submodules, which speki refuses when serving. It can't check name clashes
+or the limit of 100 skills per user, which depend on other vaults.
 `
 
 // allowKey is what an operator's frontmatter key looks like (service.SkillVault.Frontmatter).
@@ -41,6 +40,10 @@ var allowKey = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // runSkills runs "speki skills <args>" and returns the exit code.
 func runSkills(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "-help") {
+		fmt.Fprint(stderr, skillsUsage)
+		return exitClean
+	}
 	if len(args) == 0 || args[0] != "lint" {
 		fmt.Fprint(stderr, skillsUsage)
 		return exitUsage
@@ -48,7 +51,7 @@ func runSkills(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("speki skills lint", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprint(stderr, skillsUsage)
+		fmt.Fprint(stderr, skillsUsage+"\nFlags:\n")
 		flags.PrintDefaults()
 	}
 	allow := flags.String("allow", "", "comma-separated frontmatter keys allowed beyond the default ones, as the operator's frontmatter list for the vault")
@@ -76,12 +79,16 @@ func runSkills(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	in.Allow = keys
+	return lint(in, stdout, stderr)
+}
+
+// lint validates in, prints the problems and a summary, and returns the exit code.
+func lint(in skills.Input, stdout, stderr io.Writer) int {
 	res, err := skills.Validate(in)
 	if err != nil {
 		fmt.Fprintln(stderr, "speki:", err)
 		return exitUsage
 	}
-
 	for _, p := range res.Problems {
 		fmt.Fprintln(stdout, p.String())
 	}
@@ -96,11 +103,13 @@ func allowList(s string) ([]string, error) {
 	var keys []string
 	for k := range strings.SplitSeq(s, ",") {
 		k = strings.TrimSpace(k)
-		if k == "" {
+		switch {
+		case k == "":
 			continue
-		}
-		if !allowKey.MatchString(k) {
+		case !allowKey.MatchString(k):
 			return nil, fmt.Errorf("--allow: key %q isn't lower-case letters, digits and dashes", k)
+		case slices.Contains(keys, k):
+			return nil, fmt.Errorf("--allow: key %s is listed twice", k)
 		}
 		keys = append(keys, k)
 	}
@@ -122,8 +131,11 @@ func localInput(dir string) (skills.Input, error) {
 	if err != nil {
 		return skills.Input{}, err
 	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return skills.Input{}, fmt.Errorf("%s is a symlink; symlinks aren't followed", top)
+	}
 	if !info.IsDir() {
-		return skills.Input{}, fmt.Errorf("%s isn't a folder; symlinks aren't followed", top)
+		return skills.Input{}, fmt.Errorf("%s isn't a folder", top)
 	}
 
 	var entries []skills.Entry

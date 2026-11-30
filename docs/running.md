@@ -260,13 +260,13 @@ speki skills lint --allow allowed-tools .
 ```
 
 - Prints each problem as `<path>[:<line>]: <reason>`, then a summary line such as `3 valid skills, 1 problem`.
-- Exit status: 0 when clean, 1 on any problem, 2 on a usage error, a missing `.skills` folder or a read
-  error.
-- `--allow` is a comma-separated list of frontmatter keys allowed beyond the default ones. Pass the
-  `frontmatter` list the operator set for the vault in `skills.vaults`.
+- Exit status: 0 when clean, 1 on any problem, 2 on a usage error, a missing or symlinked `.skills`
+  folder, or a read error.
+- `--allow` is a comma-separated list of frontmatter keys allowed beyond the default ones, each listed
+  once. Pass the `frontmatter` list the operator set for the vault in `skills.vaults`.
 - It reads the files on disk, including ones git ignores or that aren't committed yet. It doesn't follow
-  symlinks: a symlink inside a skill is reported, and a symlinked `.skills` folder is an error. It can't
-  see submodules, which speki refuses when serving.
+  symlinks: a symlinked skill folder, or a symlink inside a skill, is a problem, as it is when speki
+  serves the vault. It can't see submodules, which speki also reports.
 - It can't check name clashes or the limit of 100 skills per user, which depend on other vaults.
 
 ## Configuration
