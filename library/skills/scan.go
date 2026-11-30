@@ -43,7 +43,7 @@ func scan(raw []byte) []lineProblem {
 		}
 		// Comments, declarations, CDATA and processing instructions all render as nothing on GitHub.
 		if strings.Contains(l, "<!") || strings.Contains(l, "<?") {
-			add(n, "<! and <? aren't allowed: HTML comments and declarations don't render; write &lt; in examples")
+			add(n, "<! and <? aren't allowed: HTML comments and declarations don't render; rephrase, or outside code write &lt;")
 		}
 		// Any ]: may end a link reference or footnote definition, which doesn't render. Telling every form
 		// markdown allows (escapes, labels over several lines, inside quotes and lists) apart needs a parser.

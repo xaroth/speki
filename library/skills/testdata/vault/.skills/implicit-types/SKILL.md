@@ -5,6 +5,10 @@ metadata:
   sexagesimal: 12:30
   sexagesimal-seconds: 1:20:30
   sexagesimal-float: 1:20.5
+  leading-zero: 09:30
+  zero-hours: 0:30
+  zeros: 00:00
+  negative-zero: -0:30
   timestamp-t: 2001-12-14T21:59:43
   timestamp-space: 2001-12-14 21:59:43.10 -5
   timestamp-zone: 2001-12-14t21:59:43.10-05:00

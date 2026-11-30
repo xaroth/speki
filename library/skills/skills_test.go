@@ -26,7 +26,7 @@ func TestValidate_fixtures(t *testing.T) {
 	for _, s := range res.Skills {
 		names = append(names, s.Name)
 	}
-	if diff := cmp.Diff([]string{"all-keys", "basic", "crlf"}, names); diff != "" {
+	if diff := cmp.Diff([]string{"all-keys", "basic", "crlf", "dots-indented"}, names); diff != "" {
 		t.Errorf("valid skills (-want +got):\n%s", diff)
 	}
 
@@ -45,7 +45,8 @@ func TestValidate_fixtures(t *testing.T) {
 	const float = "floats aren't allowed; quote the value"
 	const hidden = "control, format and other hidden characters aren't allowed"
 	const notText = "some YAML parsers read this as a number, date or null, not text; quote it"
-	const markup = "<! and <? aren't allowed: HTML comments and declarations don't render; write &lt; in examples"
+	const markup = "<! and <? aren't allowed: HTML comments and declarations don't render; rephrase, or outside code write &lt;"
+	const marker = "--- isn't allowed inside the frontmatter: some hosts end the frontmatter at the first ---"
 	const definition = "]: isn't allowed: it can end a link reference or footnote definition, which doesn't render; use inline links"
 	const caseClash = "differs from another path in the skill only in letter case; rename one"
 	file := func(folder, name string, line int, reason string) skills.Problem {
@@ -116,25 +117,32 @@ func TestValidate_fixtures(t *testing.T) {
 		frontmatter("implicit-types", 5, "frontmatter metadata.sexagesimal: "+notText),
 		frontmatter("implicit-types", 6, "frontmatter metadata.sexagesimal-seconds: "+notText),
 		frontmatter("implicit-types", 7, "frontmatter metadata.sexagesimal-float: "+notText),
-		frontmatter("implicit-types", 8, "frontmatter metadata.timestamp-t: "+notText),
-		frontmatter("implicit-types", 9, "frontmatter metadata.timestamp-space: "+notText),
-		frontmatter("implicit-types", 10, "frontmatter metadata.timestamp-zone: dates aren't allowed; quote the value"),
-		frontmatter("implicit-types", 11, "frontmatter metadata.short-date: dates aren't allowed; quote the value"),
-		frontmatter("implicit-types", 12, "frontmatter metadata.leading-dot: "+float),
-		frontmatter("implicit-types", 13, "frontmatter metadata.exponent-upper: "+float),
-		frontmatter("implicit-types", 14, "frontmatter metadata.octal-o: "+badInt),
-		frontmatter("implicit-types", 15, "frontmatter metadata.binary: "+badInt),
-		frontmatter("implicit-types", 16, "frontmatter metadata.nan: "+float),
-		frontmatter("implicit-types", 17, "frontmatter metadata.upper-null: "+null),
-		frontmatter("implicit-types", 18, "frontmatter metadata.value-key: "+notText),
-		frontmatter("implicit-types", 19, "frontmatter metadata: some YAML parsers read a key as a number, date or null, not text; quote it"),
-		frontmatter("implicit-types", 20, "frontmatter metadata: keys must be text"),
-		frontmatter("inner-marker", 3, "a frontmatter line starts with --- or ..., which YAML reads as a document marker"),
+		frontmatter("implicit-types", 8, "frontmatter metadata.leading-zero: "+notText),
+		frontmatter("implicit-types", 9, "frontmatter metadata.zero-hours: "+notText),
+		frontmatter("implicit-types", 10, "frontmatter metadata.zeros: "+notText),
+		frontmatter("implicit-types", 11, "frontmatter metadata.negative-zero: "+notText),
+		frontmatter("implicit-types", 12, "frontmatter metadata.timestamp-t: "+notText),
+		frontmatter("implicit-types", 13, "frontmatter metadata.timestamp-space: "+notText),
+		frontmatter("implicit-types", 14, "frontmatter metadata.timestamp-zone: dates aren't allowed; quote the value"),
+		frontmatter("implicit-types", 15, "frontmatter metadata.short-date: dates aren't allowed; quote the value"),
+		frontmatter("implicit-types", 16, "frontmatter metadata.leading-dot: "+float),
+		frontmatter("implicit-types", 17, "frontmatter metadata.exponent-upper: "+float),
+		frontmatter("implicit-types", 18, "frontmatter metadata.octal-o: "+badInt),
+		frontmatter("implicit-types", 19, "frontmatter metadata.binary: "+badInt),
+		frontmatter("implicit-types", 20, "frontmatter metadata.nan: "+float),
+		frontmatter("implicit-types", 21, "frontmatter metadata.upper-null: "+null),
+		frontmatter("implicit-types", 22, "frontmatter metadata.value-key: "+notText),
+		frontmatter("implicit-types", 23, "frontmatter metadata: some YAML parsers read a key as a number, date or null, not text; quote it"),
+		frontmatter("implicit-types", 24, "frontmatter metadata: keys must be text"),
+		frontmatter("inner-marker", 3, marker),
 		frontmatter("large-frontmatter", 0, "the frontmatter is over the limit of 8 KiB"),
 		{Folder: ".skills/lfs", File: ".skills/lfs/big.md", Reason: "a Git LFS pointer; commit the file itself, outside LFS"},
 		frontmatter("link-definition", 8, definition),
 		frontmatter("lone-cr", 6, "control or format character U+000D; these can hide or reorder text, remove it"),
 		frontmatter("long-description", 3, "frontmatter description: longer than 1,024 characters"),
+		frontmatter("marker-in-block", 5, marker),
+		frontmatter("marker-in-quote", 4, marker),
+		frontmatter("marker-mid-value", 3, marker),
 		frontmatter("metadata-list", 5, "frontmatter metadata: must be a map of keys to values"),
 		frontmatter("name-mismatch", 2, "frontmatter name: must match the folder's name"),
 		frontmatter("no-description", 2, "frontmatter has no description; say what the skill is for"),
