@@ -273,6 +273,15 @@ func TestChangeRejects(t *testing.T) {
 		{name: "vault maintained by people, delete", grant: peopleOnly, req: knowledge.DeleteRequest{Vault: "ours/kb", Path: "README.md"}, code: knowledge.CodeMaintainedByPeople},
 		// A read-only session can't fix this by reconnecting, so the vault's answer comes first.
 		{name: "vault maintained by people, read-only session", grant: peopleOnlyReadSession, req: write("new.md", "# New\n"), code: knowledge.CodeMaintainedByPeople},
+		{name: "write in the skills folder", req: write(".skills/deploy/SKILL.md", "# Deploy\n"), code: knowledge.CodeInvalid, wantMessage: ".skills holds the vault's skills, which change through a pull request"},
+		{name: "write in the skills folder, leading slash and letter case", req: write("/.Skills/deploy/SKILL.md", "# Deploy\n"), code: knowledge.CodeInvalid, wantMessage: "pull request"},
+		{name: "edit in the skills folder", req: knowledge.EditRequest{Vault: "ours/kb", Path: ".skills/deploy/SKILL.md", OldText: "a", NewText: "b"}, code: knowledge.CodeInvalid, wantMessage: "pull request"},
+		{name: "move into the skills folder", req: knowledge.MoveRequest{Vault: "ours/kb", From: "café.md", To: ".skills/cafe/SKILL.md", Version: blobID("# Café\n")}, code: knowledge.CodeInvalid, wantMessage: "pull request"},
+		{name: "move out of the skills folder", req: knowledge.MoveRequest{Vault: "ours/kb", From: ".skills/deploy/SKILL.md", To: "deploy.md", Version: "v"}, code: knowledge.CodeInvalid, wantMessage: "pull request"},
+		{name: "delete in the skills folder", req: knowledge.DeleteRequest{Vault: "ours/kb", Path: ".skills/deploy/SKILL.md", Version: "v"}, code: knowledge.CodeInvalid, wantMessage: "pull request"},
+		// The vault's own answer comes first, as for every other path.
+		{name: "skills folder of a vault maintained by people", grant: peopleOnly, req: write(".skills/deploy/SKILL.md", "# Deploy\n"), code: knowledge.CodeMaintainedByPeople},
+		{name: "skills folder in a read-only session", grant: readOnly, req: knowledge.DeleteRequest{Vault: "ours/kb", Path: ".skills/deploy/SKILL.md"}, code: knowledge.CodeReadOnlySession},
 		{name: "no write access", req: knowledge.WriteRequest{Vault: "ours/shared", Path: "new.md", Content: "# New\n"}, code: knowledge.CodeNoWriteAccess},
 		{name: "write to a vault the user can't read", req: knowledge.WriteRequest{Vault: "ours/secret", Path: "x.md", Content: "# X\n"}, code: knowledge.CodeNotFound},
 		{name: "delete in a vault the user can't read", req: knowledge.DeleteRequest{Vault: "ours/secret", Path: "services/edge-proxy.md", Version: "v"}, code: knowledge.CodeNotFound},

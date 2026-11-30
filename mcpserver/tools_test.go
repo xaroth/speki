@@ -107,6 +107,22 @@ func (f *fakeKB) Query(ctx context.Context, _ *access.Grant, req knowledge.Query
 	return f.rows, f.answer(ctx, req)
 }
 
+// The skills methods serve no skills; skills_test.go answers them with a real knowledge.Base.
+
+func (f *fakeKB) Skills(context.Context, *access.Grant, string) (knowledge.SkillPage, error) {
+	return knowledge.SkillPage{}, nil
+}
+
+func (f *fakeKB) Skill(_ context.Context, _ *access.Grant, uri string) (knowledge.Skill, error) {
+	return knowledge.Skill{}, &knowledge.Error{Code: knowledge.CodeNotFound, Message: "no skill at " + uri}
+}
+
+func (f *fakeKB) SkillFile(_ context.Context, _ *access.Grant, uri string) (knowledge.SkillContent, error) {
+	return knowledge.SkillContent{}, &knowledge.Error{Code: knowledge.CodeNotFound, Message: "no skill at " + uri}
+}
+
+func (f *fakeKB) SkillReport(context.Context, *access.Grant) []knowledge.VaultSkills { return nil }
+
 type toolResult struct {
 	text       string
 	structured json.RawMessage

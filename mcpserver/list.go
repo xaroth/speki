@@ -66,9 +66,13 @@ func (s *Server) list(ctx context.Context, g *access.Grant, in ListInput) (ListO
 			}
 		}
 		out := ListOutput{Vaults: vaultSummaries(vaults, false), Uncovered: uncovered}
+		reports := s.skillReports(ctx, g)
 		for _, v := range out.Vaults {
 			fmt.Fprintf(&b, "%s\n", oneLine(v.Vault))
 			writeVaultDetails(&b, v)
+			if r, ok := reports[strings.ToLower(v.Vault)]; ok && v.State == "" {
+				writeSkills(&b, r, true)
+			}
 			b.WriteString("\n")
 		}
 		return out, b.String(), nil

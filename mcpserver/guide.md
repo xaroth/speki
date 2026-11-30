@@ -36,7 +36,8 @@ Every change is a commit made as the user, with a one-line message saying why. P
 read; if the document changed since, the change fails with `conflict`: read it again and redo it. Use
 `edit` to change part of a document and `write` to create or replace one whole. `move` and `delete` list
 the documents linking to the old path, for you to fix with `edit`. Vaults marked maintained by people take
-no changes; suggest them to the user instead.
+no changes; suggest them to the user instead. Skills change through a pull request to the vault's
+`.skills` folder, not the document tools.
 
 ## Documents
 

@@ -69,6 +69,7 @@ type Server struct {
 	kb     knowledgeBase
 	logger *slog.Logger
 	mcp    *mcp.Server
+	skills bool // serves skills
 
 	mu       sync.Mutex
 	limiters map[int64]*userLimiter
@@ -92,7 +93,7 @@ type Identity struct {
 var identityName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // maxDescription is the longest Identity.Description, in characters. It goes into the instructions, which
-// Claude Code cuts at 2,048 characters.
+// Claude Code cuts at 4,096 characters, and at 2,048 before v2.1.296.
 const maxDescription = 300
 
 // Validate reports every problem with id at once, each starting with the field it concerns: name, title
@@ -132,26 +133,46 @@ func (id Identity) description() string {
 }
 
 // instructions open with the instance's description when it has one. Only that opening is formatted,
-// so the shared text may hold any character.
-func (id Identity) instructions() string {
-	desc := id.description()
-	if desc == "" {
-		return instructions
+// so the shared text may hold any character. With skills they end with how to treat them.
+func (id Identity) instructions(skills bool) string {
+	text := instructions
+	if desc := id.description(); desc != "" {
+		head := "Speki: " + desc
+		if strings.TrimSpace(id.Title) != "" {
+			head = fmt.Sprintf("Speki %q: %s", oneLine(id.title()), desc)
+		}
+		text = head + "\n\n" + instructionsRest
 	}
-	head := "Speki: " + desc
-	if strings.TrimSpace(id.Title) != "" {
-		head = fmt.Sprintf("Speki %q: %s", oneLine(id.title()), desc)
+	if skills {
+		text += "\n\n" + skillsInstructions
 	}
-	return head + "\n\n" + instructionsRest
+	return text
 }
 
-// New returns the MCP endpoint, with its tools.
-func New(auth authenticator, grants resolver, kb knowledgeBase, id Identity, version string, logger *slog.Logger) *Server {
+// Options are the parts of the endpoint the operator turns on.
+type Options struct {
+	Skills bool // some vaults may serve skills: skills.vaults isn't empty
+}
+
+// New returns the MCP endpoint, with its tools, and the skills extension when opts turn it on.
+func New(
+	auth authenticator,
+	grants resolver,
+	kb knowledgeBase,
+	id Identity,
+	opts Options,
+	version string,
+	logger *slog.Logger,
+) *Server {
+	srvOpts := &mcp.ServerOptions{Instructions: id.instructions(opts.Skills)}
+	if opts.Skills {
+		skillsOptions(srvOpts)
+	}
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    id.ServerName(),
 		Title:   id.title(),
 		Version: version,
-	}, &mcp.ServerOptions{Instructions: id.instructions()})
+	}, srvOpts)
 	s := &Server{
 		id:       id,
 		auth:     auth,
@@ -159,9 +180,13 @@ func New(auth authenticator, grants resolver, kb knowledgeBase, id Identity, ver
 		kb:       kb,
 		logger:   logger,
 		mcp:      srv,
+		skills:   opts.Skills,
 		limiters: make(map[int64]*userLimiter),
 	}
 	s.addTools()
+	if opts.Skills {
+		s.addSkills()
+	}
 	return s
 }
 

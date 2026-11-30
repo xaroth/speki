@@ -17,9 +17,10 @@ import (
 	_ "embed"
 )
 
-// instructions are sent in the handshake. Claude Code cuts them at 2,048 characters, so they lead with
-// what decides whether an agent uses speki at all. An instance with a description opens with it instead
-// of the first paragraph, so an agent connected to several spekis can tell them apart.
+// instructions are sent in the handshake. Claude Code cuts them at 4,096 characters, 2,048 before
+// v2.1.296, so they lead with what decides whether an agent uses speki at all. An instance with a
+// description opens with it instead of the first paragraph, so an agent connected to several spekis can
+// tell them apart.
 const instructions = `Speki is this team's shared knowledge base, for what the code can't tell you: how our systems work, why decisions were made, runbooks, conventions, gotchas and past incidents, written down by the team as markdown in GitHub.
 
 ` + instructionsRest
@@ -57,6 +58,10 @@ type knowledgeBase interface {
 	Move(ctx context.Context, g *access.Grant, req knowledge.MoveRequest) (knowledge.Result, error)
 	Delete(ctx context.Context, g *access.Grant, req knowledge.DeleteRequest) (knowledge.Result, error)
 	Query(ctx context.Context, g *access.Grant, req knowledge.QueryRequest) (knowledge.QueryResult, error)
+	Skills(ctx context.Context, g *access.Grant, cursor string) (knowledge.SkillPage, error)
+	Skill(ctx context.Context, g *access.Grant, uri string) (knowledge.Skill, error)
+	SkillFile(ctx context.Context, g *access.Grant, uri string) (knowledge.SkillContent, error)
+	SkillReport(ctx context.Context, g *access.Grant) []knowledge.VaultSkills
 }
 
 // readOnly returns the annotations of a tool that changes nothing. MCP's defaults assume the worst, so

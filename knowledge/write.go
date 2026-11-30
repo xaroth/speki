@@ -12,6 +12,7 @@ import (
 	"github.com/xaroth/speki/document"
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/library/index"
+	"github.com/xaroth/speki/library/skills"
 	"github.com/xaroth/speki/vault"
 )
 
@@ -63,6 +64,9 @@ type DeleteRequest struct {
 // Write creates a document (without a version) or replaces one (with the version being replaced).
 func (b *Base) Write(ctx context.Context, g *access.Grant, req WriteRequest) (Result, error) {
 	path := strings.TrimPrefix(req.Path, "/")
+	if err := writableDocument(g, req.Vault, path); err != nil {
+		return Result{}, err
+	}
 	return b.change(ctx, g, req.Vault, req.Message, func(ctx context.Context, st state) (plan, error) {
 		cur, exists, err := st.document(ctx, path)
 		if err != nil {
@@ -121,13 +125,13 @@ func (b *Base) Write(ctx context.Context, g *access.Grant, req WriteRequest) (Re
 
 // Edit replaces OldText in a document, once unless ReplaceAll is set.
 func (b *Base) Edit(ctx context.Context, g *access.Grant, req EditRequest) (Result, error) {
-	if _, err := writable(g, req.Vault); err != nil {
+	path := strings.TrimPrefix(req.Path, "/")
+	if err := writableDocument(g, req.Vault, path); err != nil {
 		return Result{}, err
 	}
 	if req.OldText == "" {
 		return Result{}, errorf(CodeInvalid, "old_text is empty. Give the exact text to replace")
 	}
-	path := strings.TrimPrefix(req.Path, "/")
 	return b.change(ctx, g, req.Vault, req.Message, func(ctx context.Context, st state) (plan, error) {
 		cur, exists, err := st.document(ctx, path)
 		if err != nil {
@@ -176,14 +180,14 @@ func (b *Base) Edit(ctx context.Context, g *access.Grant, req EditRequest) (Resu
 // Move moves a document in one commit. Links to it elsewhere aren't changed: the result lists the
 // documents that link to the old path.
 func (b *Base) Move(ctx context.Context, g *access.Grant, req MoveRequest) (Result, error) {
-	if _, err := writable(g, req.Vault); err != nil {
+	from := strings.TrimPrefix(req.From, "/")
+	to := strings.TrimPrefix(req.To, "/")
+	if err := writableDocument(g, req.Vault, from, to); err != nil {
 		return Result{}, err
 	}
 	if req.Version == "" {
 		return Result{}, errorf(CodeInvalid, "move needs the version of the document being moved. Read it first")
 	}
-	from := strings.TrimPrefix(req.From, "/")
-	to := strings.TrimPrefix(req.To, "/")
 	if from == to {
 		return Result{}, errorf(CodeInvalid, "from and to are the same path")
 	}
@@ -244,13 +248,13 @@ func (b *Base) Move(ctx context.Context, g *access.Grant, req MoveRequest) (Resu
 
 // Delete deletes a document. It stays in git history.
 func (b *Base) Delete(ctx context.Context, g *access.Grant, req DeleteRequest) (Result, error) {
-	if _, err := writable(g, req.Vault); err != nil {
+	path := strings.TrimPrefix(req.Path, "/")
+	if err := writableDocument(g, req.Vault, path); err != nil {
 		return Result{}, err
 	}
 	if req.Version == "" {
 		return Result{}, errorf(CodeInvalid, "delete needs the version of the document. Read it first")
 	}
-	path := strings.TrimPrefix(req.Path, "/")
 	return b.change(ctx, g, req.Vault, req.Message, func(ctx context.Context, st state) (plan, error) {
 		cur, exists, err := st.document(ctx, path)
 		if err != nil {
@@ -291,6 +295,21 @@ func writable(g *access.Grant, name string) (vault.Vault, error) {
 		return vault.Vault{}, errorf(CodeNoWriteAccess, "the user can read %s but can't push to it on GitHub. An owner of the repository can give them write access", v.Name)
 	}
 	return v, nil
+}
+
+// writableDocument checks that the user may change the vault, then that no path is in the skills folder,
+// which the path checks would refuse without saying why.
+func writableDocument(g *access.Grant, name string, paths ...string) error {
+	if _, err := writable(g, name); err != nil {
+		return err
+	}
+	for _, p := range paths {
+		first, _, _ := strings.Cut(p, "/")
+		if strings.EqualFold(first, skills.Dir) {
+			return errorf(CodeInvalid, "%s holds the vault's skills, which change through a pull request to the vault's %s folder on GitHub, not the document tools", skills.Dir, skills.Dir)
+		}
+	}
+	return nil
 }
 
 // countOverlapping counts the places sub appears in s, overlapping ones too: "ab ab" appears twice in
