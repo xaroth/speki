@@ -56,7 +56,7 @@ var notText = regexp.MustCompile(`^(?:` + strings.Join([]string{
 	`[-+]?0o?[0-7_]+`,
 	`[-+]?(?:0|[1-9][0-9_]*)`,
 	`[-+]?0x[0-9a-fA-F_]+`,
-	`[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+`,
+	`[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+`,
 	`[-+]?[0-9][0-9_]*\.[0-9_]*(?:[eE][-+]?[0-9]+)?`,
 	`[-+]?\.[0-9][0-9_]*(?:[eE][-+]?[0-9]+)?`,
 	`[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+`,
@@ -136,7 +136,8 @@ func readFrontmatter(raw []byte, folderName string, allow []string, lim limits) 
 }
 
 // delimiters checks what document's parser accepts but a skill may not: a block closed by ... or not at
-// all, and lines inside it that YAML reads as document markers. It returns nil when raw has no block.
+// all, a --- anywhere inside it, since some hosts end the block at the first --- they find, and lines
+// starting with ..., even indented. It returns nil when raw has no block.
 func delimiters(raw []byte) *lineProblem {
 	lines := strings.Split(strings.TrimPrefix(string(raw), "\ufeff"), "\n")
 	if strings.TrimSuffix(lines[0], "\r") != "---" {
@@ -149,8 +150,10 @@ func delimiters(raw []byte) *lineProblem {
 			return nil
 		case l == "...":
 			return &lineProblem{line: i + 1, reason: "close the frontmatter with ---, not ..."}
-		case strings.HasPrefix(l, "---") || strings.HasPrefix(l, "..."):
-			return &lineProblem{line: i + 1, reason: "a frontmatter line starts with --- or ..., which YAML reads as a document marker"}
+		case strings.Contains(l, "---"):
+			return &lineProblem{line: i + 1, reason: "--- isn't allowed inside the frontmatter: some hosts end the frontmatter at the first ---"}
+		case strings.HasPrefix(strings.TrimLeft(l, " \t"), "..."):
+			return &lineProblem{line: i + 1, reason: "a frontmatter line starts with ..., which some parsers read as the end of the frontmatter"}
 		}
 	}
 	return &lineProblem{line: 1, reason: "the frontmatter has no closing --- line"}
