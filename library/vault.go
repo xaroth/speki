@@ -51,7 +51,11 @@ type Status struct {
 	LastSync  time.Time `json:"last_sync"`
 	// Fresh is when speki last confirmed the index matches GitHub.
 	Fresh time.Time `json:"fresh"`
-	Error string    `json:"error,omitempty"`
+	// Skills and SkillProblems count a listed vault's valid skills and the problems found building its
+	// catalog; 0 for other vaults. Clashes and limits that depend on who asks aren't counted.
+	Skills        int    `json:"skills"`
+	SkillProblems int    `json:"skill_problems"`
+	Error         string `json:"error,omitempty"`
 }
 
 // Vault is one vault's local copy: a shallow git copy and a search index.
@@ -74,7 +78,8 @@ type Vault struct {
 	freshCloneAt time.Time    // last attempt, so a failing fresh clone isn't retried on every sync
 	gitMu        sync.RWMutex // fetches exclude reads of the git copy
 	mirror       *gitsync.Mirror
-	index        *index.Index // set once by open, then never changed
+	index        *index.Index            // set once by open, then never changed
+	skills       atomic.Pointer[catalog] // nil until built; swapped whole, so readers see one commit's skills
 }
 
 func newVault(info vault.Vault, dir string, now func() time.Time) *Vault {

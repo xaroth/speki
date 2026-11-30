@@ -171,7 +171,9 @@ the `Caddyfile` lists every instance as an upstream, for example `reverse_proxy 
 - `store`: `memory` or `redis`.
 - `vaults`: per vault `name`, `repo_id`, `state` (`serving`, `building`, `failed`), `commit`, `documents`,
   `bytes`, `large` (larger than speki is built for), `last_sync`, `fresh` (when the index was last confirmed
-  current) and `error`.
+  current), `skills` and `skill_problems` (for vaults in `skills.vaults`: valid skills, and problems found
+  building the catalog, such as invalid skill folders or a missing `skills` block; 0 for other vaults) and
+  `error`.
 - `problems`: repositories whose `speki.yaml` couldn't be used, with the reason.
 - `warnings`: configuration warnings, such as the memory store.
 
@@ -184,7 +186,21 @@ it's a plain token of at most 64 characters, otherwise generated. It's in every 
 agents, and on traces, so a user can hand it to whoever runs speki.
 
 Every tool call logs one line at the end with the request ID, GitHub login, client, tool, vault, path, outcome
-and duration. Background work logs discovery changes, sync results, index builds and failures, per vault.
+and duration. Background work logs discovery changes, sync results, index builds, skills catalog builds
+(skills served and problems; a warning when a listed vault has no valid `skills` block) and failures, per vault.
+
+Each vault in `skills.vaults` is bound to the repository found under its name at start, from disk or the
+first discovery round. Speki logs `skills vault bound to its repository` with the name and repository ID, and
+warns once per listed name when:
+
+- `a listed skills vault wasn't found at start`: no repository had the name by the end of the first round;
+- `a listed skills vault appeared after start`: a repository took the name later;
+- `a listed skills vault's name now belongs to another repository`: the name now points at a repository
+  other than the bound one.
+
+In each case the name serves no skills. A listed repository that appears after start, or is renamed onto a
+listed name, needs a restart to serve skills. A bound repository renamed off its listed name serves no skills
+while it has another name.
 
 Logs never contain tokens, codes, cookies, document content or SQL. As a safety net under that rule, attributes
 with names like `token`, `code`, `content` or `sql` are redacted.
@@ -202,6 +218,8 @@ with names like `token`, `code`, `content` or `sql` are redacted.
 | `speki_vault_documents` | gauge | `vault` |
 | `speki_vault_bytes` | gauge | `vault`. Markdown bytes indexed |
 | `speki_vault_fresh_timestamp_seconds` | gauge | `vault`. When speki last confirmed the index matches GitHub |
+| `speki_vault_skills` | gauge | `vault`. Valid skills, for vaults in `skills.vaults`. Name clashes and the per-user limit aren't counted |
+| `speki_vault_skill_problems` | gauge | `vault`. Problems found building the skills catalog, for vaults in `skills.vaults` |
 | `speki_sync_total` | counter | `result` (unchanged, applied, rebuilt, deferred, failed) |
 | `speki_write_guard_mismatches_total` | counter | Changes refused because the index and git disagreed on a document: an index bug ([changes.md](changes.md#versions-and-conflicts)) |
 | `speki_signins_total` | counter | `result` (ok, declined, refused, failed) |

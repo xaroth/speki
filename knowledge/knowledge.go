@@ -16,6 +16,7 @@ import (
 	"github.com/xaroth/speki/auth/access"
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/library/index"
+	"github.com/xaroth/speki/library/skills"
 	"github.com/xaroth/speki/vault"
 )
 
@@ -27,6 +28,9 @@ type Copy interface {
 	Paths(commit string) ([]string, error) // every file in the git tree at commit
 	// Version returns the blob SHA of the file at path in the git tree at commit, "" when there's none.
 	Version(commit, path string) (string, error)
+	// Skills returns the vault's skills catalog at the index's commit; false until it's built, and for
+	// vaults that don't serve skills.
+	Skills() (skills.Result, bool)
 }
 
 // Vaults hands out the local copies of the vaults speki serves.
@@ -36,6 +40,8 @@ type Vaults interface {
 	// done. It stops waiting when ctx ends, and leaves anything bigger, such as a full rebuild, to the
 	// poller.
 	Sync(ctx context.Context, repoID int64) error
+	// SkillVaults returns the vaults that serve skills, by repository ID, in the operator's order.
+	SkillVaults() []int64
 }
 
 // githubAPI is what knowledge asks GitHub, as the user.

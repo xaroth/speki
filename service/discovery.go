@@ -11,6 +11,7 @@ import (
 // round, successful or not: vaults on disk are served either way.
 func (s *Service) discover(ctx context.Context) {
 	firstRound := sync.OnceFunc(func() {
+		s.library.FreezeSkills(ctx) // skills vaults are bound to the repositories found at start
 		s.markReady()
 		close(s.discovered)
 	})

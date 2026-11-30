@@ -48,3 +48,5 @@ func (l libraryVaults) Sync(ctx context.Context, repoID int64) error {
 	}
 	return err
 }
+
+func (l libraryVaults) SkillVaults() []int64 { return l.lib.SkillVaults() }

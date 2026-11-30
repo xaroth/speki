@@ -123,6 +123,10 @@ func (l *Library) syncLocked(ctx context.Context, v *Vault, quick bool) (err err
 	if err != nil {
 		return err
 	}
+	err = l.refreshSkills(ctx, v, head)
+	if err != nil {
+		return err
+	}
 
 	if !quick {
 		l.compactLocked(ctx, v)
@@ -265,6 +269,11 @@ func (l *Library) freshClone(ctx context.Context, v *Vault, keep string) error {
 	if err != nil {
 		l.putBack(v, current, next, old)
 		return fmt.Errorf("reopen fresh copy: %w", err)
+	}
+	if keep == "" {
+		// The new copy may lack the blobs the catalog names: none is served until the sync rebuilds it.
+		v.skills.Store(nil)
+		v.setSkillCounts(0, 0)
 	}
 	v.mirror = m
 	v.broken.Store(false)
