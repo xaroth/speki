@@ -252,8 +252,9 @@ For local development, `public_url` may be `http://localhost:<port>` or `http://
 ## Linting skills
 
 `speki skills lint [--allow <keys>] <dir>` checks the skills in a local vault checkout with the rules speki
-applies when it serves them ([skills.md](skills.md#what-speki-checks)), so authors can run it in CI. `<dir>` is the vault root; a path ending in `.skills`
-is read as that folder, with its parent as the root. It needs no configuration.
+applies when it serves them ([skills.md](skills.md#what-speki-checks)), so authors can run it in CI.
+`<dir>` is the vault root; a path ending in `.skills` is read as that folder, with its parent as the root.
+It needs no configuration.
 
 ```sh
 speki skills lint --allow allowed-tools .

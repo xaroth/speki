@@ -62,6 +62,8 @@ telemetry:
 
 # Optional: the vaults that may serve skills. Order decides which wins when two have a skill of the same
 # name. Each vault turns skills on with skills: {} in its speki.yaml. Empty or absent: skills are off.
+# Whoever can push to a listed repository can give instructions to every user's agent: only list
+# repositories whose writers you trust.
 # skills:
 #   vaults:
 #     - repo: acme/platform-skills

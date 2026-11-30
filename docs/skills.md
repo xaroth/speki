@@ -118,6 +118,7 @@ where possible. Speki writes every reason itself and never quotes the file.
 |---|---|
 | The folder name is lower-case letters and digits, in groups joined by single dashes, at most 64 characters | `the folder name must be lower-case letters and digits, in groups joined by single dashes, at most 64 characters` |
 | The folder has a `SKILL.md` directly in it | `no SKILL.md directly in the folder` |
+| A `SKILL.md` sits in a skill's folder, not directly in `.skills` | `a skill needs its own folder: move it to .skills/<name>/SKILL.md` |
 | Skill folders are plain folders | `skill folders must be plain folders; symlinks and submodules aren't followed` |
 | Every file is a `.md` file | `only .md files are allowed in a skill` |
 | No symlinks | `symlinks aren't allowed; commit the file itself` |
@@ -136,7 +137,8 @@ where possible. Speki writes every reason itself and never quotes the file.
 
 Speki scans every file line by line, without a markdown parser, so its parsing is never what decides
 whether text is hidden. These rules keep out text that GitHub's diff or rendered view doesn't show, and
-text some hosts run as commands. Each rule is reported once per file, at its first line.
+text some hosts run as commands. Each rule is reported once per file, at its first line. The first four
+rows share one report: a file gets one hidden-character problem, for the first such character.
 
 | Rule | Reason shown |
 |---|---|
@@ -166,7 +168,7 @@ parser has to read the same values speki does. The rules make sure it can.
   operator's `frontmatter` list for the vault.
 - Values are text, `true` or `false`, plain decimal integers within ±(2^53-1), and lists and maps of those.
 - Quote any value or key that some YAML parser reads as something other than text: `yes`, `no`, `on`,
-  `off`, `y`, `n`, numbers, versions such as `1.0`, dates, times such as `1:30`, `null` and `~`. Write
+  `off`, `y`, `n`, numbers, versions such as `1.0`, dates, times such as `1:30`, `null`, `~`, `<<` and `=`. Write
   `version: "1.0"`, not `version: 1.0`.
 - Folded `>` and literal `|` block values work.
 - No YAML comments, anchors, aliases, tags or duplicate keys.
@@ -190,6 +192,7 @@ The reasons:
 | `frontmatter keys must be text`, `frontmatter: keys must be text` or `frontmatter <key>: keys must be text` | Use text keys |
 | `a frontmatter key appears more than once` | Remove the duplicate |
 | `frontmatter key <key> isn't allowed; the operator can allow it for this vault` | Remove it, or ask the operator |
+| `a frontmatter key isn't allowed; the operator can allow keys for this vault` | The same, for a key speki can't name |
 | `frontmatter: a key is a word some YAML parsers read as a boolean; quote it` | Quote the key |
 | `frontmatter: some YAML parsers read a key as a number, date or null, not text; quote it` | Quote the key |
 | `frontmatter: keys can't hold line breaks or hidden characters` | Rename the key |
@@ -204,6 +207,7 @@ The reasons:
 | `frontmatter <key>: YAML tags aren't allowed` | Remove the tag |
 | `frontmatter <key>: a key appears more than once` | Remove the duplicate |
 | `frontmatter <key>: this kind of value isn't allowed` | Use one of the value types above |
+| `frontmatter <key>: this kind of value isn't allowed; quote the value` | Quote it |
 | `frontmatter metadata: must be a map of keys to values` | Make it a map |
 | `frontmatter metadata: keys starting with io.modelcontextprotocol/ are reserved by the MCP skills extension` | Rename the key |
 | `frontmatter has no name; set it to the folder's name` | Add `name` |
@@ -227,11 +231,11 @@ shows them to that user. They never name a vault the user can't read.
 
 | Reason shown | Meaning |
 |---|---|
-| `name served by <vault>` | A vault earlier in `skills.vaults` serves a skill of the same name |
+| `name served by <vault>` | A vault earlier in `skills.vaults` has a valid skill of the same name. That skill keeps the name even when it's over the limit and not served itself |
 | `over the host limit of 100` | The user is already served 100 skills |
 
-Claude Code shows at most 100 skills per server and drops the rest without saying so. Speki serves at most
-100 per user, taking skills in `skills.vaults` order and by name within a vault, and reports the rest.
+Claude Code shows at most 100 skills per server. Speki applies that limit itself: it serves at most 100 per
+user, taking skills in `skills.vaults` order and by name within a vault, and reports the rest.
 
 ## Checking skills before merging
 
@@ -276,8 +280,8 @@ Claude Code, from v2.1.331, on MCP protocol `2026-07-28`.
 
 - On Team and Enterprise logins, Claude Code loads MCP skills only after an admin sets
   `disableDirectMcpSkills: false`.
-- Not supported in `claude -p`, cloud sessions, the Agent SDK, with a custom `ANTHROPIC_BASE_URL`, through
-  cloud providers, or under HIPAA or zero data retention.
+- Not every Claude Code surface or setup loads MCP skills. See
+  [Where MCP skills are supported](https://code.claude.com/docs/en/mcp#where-mcp-skills-are-supported).
 - Claude Code ignores `!` commands, `@` file references, `allowed-tools`, `hooks` and similar keys in MCP
   skills. Speki refuses `!` commands anyway, for other hosts and local copies.
 - The skill listing gets about 1% of the context, and Claude Code drops the descriptions of the least-used
