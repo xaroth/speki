@@ -47,6 +47,27 @@ var safeKey = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,64}$`)
 // boolWords are the plain words YAML 1.1 parsers read as booleans.
 var boolWords = []string{"y", "n", "yes", "no", "on", "off", "true", "false"}
 
+// notText matches the plain scalars that YAML 1.1 parsers, js-yaml or gray-matter read as something other
+// than text, though this parser may read them as text: nulls, integers and floats in every base and in
+// sexagesimal, timestamps, and the merge and value keys.
+var notText = regexp.MustCompile(`^(?:` + strings.Join([]string{
+	`~|null|Null|NULL`,
+	`[-+]?0b[01_]+`,
+	`[-+]?0o?[0-7_]+`,
+	`[-+]?(?:0|[1-9][0-9_]*)`,
+	`[-+]?0x[0-9a-fA-F_]+`,
+	`[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+`,
+	`[-+]?[0-9][0-9_]*\.[0-9_]*(?:[eE][-+]?[0-9]+)?`,
+	`[-+]?\.[0-9][0-9_]*(?:[eE][-+]?[0-9]+)?`,
+	`[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+`,
+	`[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*`,
+	`[-+]?\.(?:inf|Inf|INF)`,
+	`\.(?:nan|NaN|NAN)`,
+	`[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}`,
+	`[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?`,
+	`<<|=`,
+}, "|") + `)$`)
+
 // skillFrontmatter is what a valid SKILL.md frontmatter gives the catalog.
 type skillFrontmatter struct {
 	description string
@@ -55,6 +76,9 @@ type skillFrontmatter struct {
 
 // readFrontmatter checks SKILL.md's frontmatter. It returns nil with the problems when there are any.
 func readFrontmatter(raw []byte, folderName string, allow []string, lim limits) (*skillFrontmatter, []lineProblem) {
+	if p := delimiters(raw); p != nil {
+		return nil, []lineProblem{*p}
+	}
 	fm, err := document.ReadFrontmatter(raw)
 	if err != nil {
 		fe, ok := errors.AsType[*document.FrontmatterError](err)
@@ -68,6 +92,9 @@ func readFrontmatter(raw []byte, folderName string, allow []string, lim limits) 
 	}
 	if fm.Size > lim.frontmatter {
 		return nil, []lineProblem{{reason: "the frontmatter is over the limit of " + size(int64(lim.frontmatter))}}
+	}
+	if fm.Comments {
+		return nil, []lineProblem{{reason: "YAML comments aren't allowed in the frontmatter: GitHub doesn't show them"}}
 	}
 
 	c := &checker{}
@@ -106,6 +133,27 @@ func readFrontmatter(raw []byte, folderName string, allow []string, lim limits) 
 		return nil, []lineProblem{{reason: "the frontmatter can't be written as JSON"}}
 	}
 	return &skillFrontmatter{description: desc, json: out}, nil
+}
+
+// delimiters checks what document's parser accepts but a skill may not: a block closed by ... or not at
+// all, and lines inside it that YAML reads as document markers. It returns nil when raw has no block.
+func delimiters(raw []byte) *lineProblem {
+	lines := strings.Split(strings.TrimPrefix(string(raw), "\ufeff"), "\n")
+	if strings.TrimSuffix(lines[0], "\r") != "---" {
+		return nil
+	}
+	for i := 1; i < len(lines); i++ {
+		l := strings.TrimSuffix(lines[i], "\r")
+		switch {
+		case l == "---":
+			return nil
+		case l == "...":
+			return &lineProblem{line: i + 1, reason: "close the frontmatter with ---, not ..."}
+		case strings.HasPrefix(l, "---") || strings.HasPrefix(l, "..."):
+			return &lineProblem{line: i + 1, reason: "a frontmatter line starts with --- or ..., which YAML reads as a document marker"}
+		}
+	}
+	return &lineProblem{line: 1, reason: "the frontmatter has no closing --- line"}
 }
 
 func frontmatterReason(p document.FrontmatterProblem, lim limits) string {
@@ -155,8 +203,11 @@ func (c *checker) key(label string, n *yaml.Node) bool {
 	case boolWord(n):
 		c.add(n, where+"a key is a word some YAML parsers read as a boolean; quote it")
 		return false
-	case strings.ContainsFunc(n.Value, document.HiddenOrBreak):
-		c.add(n, where+"keys can't hold line breaks, control or format characters")
+	case plainNotText(n):
+		c.add(n, where+"some YAML parsers read a key as a number, date or null, not text; quote it")
+		return false
+	case strings.ContainsFunc(n.Value, refused):
+		c.add(n, where+"keys can't hold line breaks or hidden characters")
 		return false
 	}
 	return true
@@ -197,12 +248,13 @@ func (c *checker) value(label string, n *yaml.Node) {
 func (c *checker) scalar(label string, n *yaml.Node) {
 	switch n.ShortTag() {
 	case "!!str":
-		if boolWord(n) {
+		switch {
+		case boolWord(n):
 			c.addf(n, label, "some YAML parsers read this word as a boolean; quote it, or write true or false")
-			return
-		}
-		if strings.ContainsFunc(n.Value, document.HiddenOrBreak) {
-			c.addf(n, label, "line breaks, control and format characters aren't allowed")
+		case plainNotText(n):
+			c.addf(n, label, "some YAML parsers read this as a number, date or null, not text; quote it")
+		case strings.ContainsFunc(n.Value, func(r rune) bool { return r != '\n' && refused(r) }):
+			c.addf(n, label, "control, format and other hidden characters aren't allowed")
 		}
 	case "!!bool":
 		if n.Value != "true" && n.Value != "false" {
@@ -228,6 +280,12 @@ func (c *checker) scalar(label string, n *yaml.Node) {
 // as text.
 func boolWord(n *yaml.Node) bool {
 	return n.Style == 0 && slices.Contains(boolWords, strings.ToLower(n.Value))
+}
+
+// plainNotText reports whether n is a plain scalar this parser reads as text and others read as another
+// type.
+func plainNotText(n *yaml.Node) bool {
+	return n.Style == 0 && notText.MatchString(n.Value)
 }
 
 // metadata checks the metadata map's own rules; value types are checked by value.

@@ -3,6 +3,7 @@ package document
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"go.yaml.in/yaml/v3"
@@ -13,8 +14,9 @@ import (
 type Frontmatter struct {
 	// Node is the top-level mapping, with unique plain-text keys and no anchors or aliases. Its line
 	// numbers count from the line after the opening ---; add 1 for the line in the file.
-	Node *yaml.Node
-	Size int // bytes between the delimiter lines
+	Node     *yaml.Node
+	Size     int  // bytes between the delimiter lines
+	Comments bool // the block holds YAML comments
 }
 
 // FrontmatterProblem says why a frontmatter block can't be used.
@@ -79,7 +81,14 @@ func ReadFrontmatter(raw []byte) (*Frontmatter, error) {
 	if f.problem != nil {
 		return nil, f.problem
 	}
-	return &Frontmatter{Node: f.node, Size: len(f.content)}, nil
+	return &Frontmatter{Node: f.node, Size: len(f.content), Comments: hasComments(f.doc)}, nil
+}
+
+func hasComments(n *yaml.Node) bool {
+	if n.HeadComment != "" || n.LineComment != "" || n.FootComment != "" {
+		return true
+	}
+	return slices.ContainsFunc(n.Content, hasComments)
 }
 
 // yamlLine finds the line in a YAML error, counting from the block's first line.

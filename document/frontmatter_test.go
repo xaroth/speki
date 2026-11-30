@@ -289,3 +289,31 @@ func TestReadFrontmatter(t *testing.T) {
 		})
 	}
 }
+
+func TestReadFrontmatter_comments(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{name: "none", raw: "---\na: x#y\nb: 'x # y'\n---\n"},
+		{name: "after a value", raw: "---\na: 1 # note\n---\n", want: true},
+		{name: "own line", raw: "---\n# note\na: 1\n---\n", want: true},
+		{name: "nested", raw: "---\na:\n  # note\n  b: 1\n---\n", want: true},
+		{name: "at the end", raw: "---\na: 1\n# note\n---\n", want: true},
+		{name: "only a comment", raw: "---\n# note\n---\n", want: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			fm, err := document.ReadFrontmatter([]byte(testCase.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fm.Comments != testCase.want {
+				t.Errorf("got comments %v, want %v", fm.Comments, testCase.want)
+			}
+		})
+	}
+}

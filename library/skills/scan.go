@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/xaroth/speki/document"
 )
-
-// definition matches a link reference or footnote definition, which doesn't render when unused.
-var definition = regexp.MustCompile(`^\s{0,3}\[([^\]]*)\]:`)
 
 // commandFence matches a fence whose info string starts with !, which some hosts run as a command.
 var commandFence = regexp.MustCompile("^\\s*`{3,}!")
@@ -39,19 +37,18 @@ func scan(raw []byte) []lineProblem {
 				if n == 1 && strings.HasPrefix(l, "\ufeff") {
 					add(n, "starts with a byte order mark; save the file without one")
 				} else {
-					add(n, fmt.Sprintf("control or format character %U; these can hide or reorder text, remove it", r))
+					add(n, runeReason(r))
 				}
 			}
 		}
-		if strings.Contains(l, "<!--") {
-			add(n, "HTML comments (<!--) aren't allowed; write &lt;!-- in examples")
+		// Comments, declarations, CDATA and processing instructions all render as nothing on GitHub.
+		if strings.Contains(l, "<!") || strings.Contains(l, "<?") {
+			add(n, "<! and <? aren't allowed: HTML comments and declarations don't render; write &lt; in examples")
 		}
-		if m := definition.FindStringSubmatch(l); m != nil {
-			if strings.HasPrefix(m[1], "^") {
-				add(n, "footnote definitions aren't allowed; use inline links")
-			} else {
-				add(n, "link reference definitions aren't allowed; use inline links")
-			}
+		// Any ]: may end a link reference or footnote definition, which doesn't render. Telling every form
+		// markdown allows (escapes, labels over several lines, inside quotes and lists) apart needs a parser.
+		if strings.Contains(l, "]:") {
+			add(n, "]: isn't allowed: it can end a link reference or footnote definition, which doesn't render; use inline links")
 		}
 		if strings.Contains(l, "!`") {
 			add(n, "! followed by a backtick runs a command on some hosts; put a space between them")
@@ -63,12 +60,33 @@ func scan(raw []byte) []lineProblem {
 	return problems
 }
 
-// hiddenRune returns the first control or format character in l other than a tab.
+// hiddenRune returns the first rune in l, other than a tab, that refused reports.
 func hiddenRune(l string) (rune, bool) {
 	for _, r := range l {
-		if r != '\t' && document.HiddenOrBreak(r) {
+		if r != '\t' && refused(r) {
 			return r, true
 		}
 	}
 	return 0, false
+}
+
+// refused reports whether r can hide, reorder or change text without showing: a line break, a control or
+// format character, a variation selector, or a code point Unicode hasn't assigned.
+func refused(r rune) bool {
+	return document.HiddenOrBreak(r) || unicode.Is(unicode.Variation_Selector, r) || unassigned(r)
+}
+
+func unassigned(r rune) bool {
+	return !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Z, unicode.Cc, unicode.Cf, unicode.Co, unicode.Cs)
+}
+
+func runeReason(r rune) string {
+	switch {
+	case unicode.Is(unicode.Variation_Selector, r):
+		return fmt.Sprintf("variation selector %U; these can hide text, remove it", r)
+	case unassigned(r):
+		return fmt.Sprintf("unassigned code point %U; remove it", r)
+	default:
+		return fmt.Sprintf("control or format character %U; these can hide or reorder text, remove it", r)
+	}
 }

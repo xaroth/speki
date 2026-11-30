@@ -43,7 +43,19 @@ func TestValidate_fixtures(t *testing.T) {
 	const badInt = "integers must be plain decimal within ±(2^53-1); quote the value to keep it as text"
 	const null = "empty and null values aren't allowed; give it a value or remove the key"
 	const float = "floats aren't allowed; quote the value"
-	const hidden = "line breaks, control and format characters aren't allowed"
+	const hidden = "control, format and other hidden characters aren't allowed"
+	const notText = "some YAML parsers read this as a number, date or null, not text; quote it"
+	const markup = "<! and <? aren't allowed: HTML comments and declarations don't render; write &lt; in examples"
+	const definition = "]: isn't allowed: it can end a link reference or footnote definition, which doesn't render; use inline links"
+	const caseClash = "differs from another path in the skill only in letter case; rename one"
+	file := func(folder, name string, line int, reason string) skills.Problem {
+		return skills.Problem{
+			Folder: ".skills/" + folder,
+			File:   ".skills/" + folder + "/" + name,
+			Line:   line,
+			Reason: reason,
+		}
+	}
 	want := []skills.Problem{
 		{Folder: ".skills", File: ".skills/SKILL.md", Reason: "a skill needs its own folder: move it to .skills/<name>/SKILL.md"},
 		{Folder: ".skills/Bad_Name", Reason: "the folder name must be lower-case letters and digits, in groups joined by single dashes, at most 64 characters"},
@@ -63,10 +75,12 @@ func TestValidate_fixtures(t *testing.T) {
 		frontmatter("bad-values", 16, "frontmatter metadata.plus: "+badInt),
 		frontmatter("bad-values", 17, "frontmatter metadata.big: "+badInt),
 		frontmatter("bad-values", 18, "frontmatter metadata.hidden: "+hidden),
-		frontmatter("bad-values", 19, "frontmatter metadata.newline: "+hidden),
-		frontmatter("bad-values", 20, "frontmatter metadata: keys must be text"),
-		frontmatter("bad-values", 21, "frontmatter metadata: a key is a word some YAML parsers read as a boolean; quote it"),
-		frontmatter("bad-values", 24, "frontmatter metadata.nested: a key appears more than once"),
+		frontmatter("bad-values", 19, "frontmatter metadata.tab: "+hidden),
+		frontmatter("bad-values", 20, "frontmatter metadata.selector: "+hidden),
+		frontmatter("bad-values", 21, "frontmatter metadata.unassigned: "+hidden),
+		frontmatter("bad-values", 22, "frontmatter metadata: keys must be text"),
+		frontmatter("bad-values", 23, "frontmatter metadata: a key is a word some YAML parsers read as a boolean; quote it"),
+		frontmatter("bad-values", 26, "frontmatter metadata.nested: a key appears more than once"),
 		frontmatter("bad-yaml", 3, "the frontmatter isn't valid YAML"),
 		frontmatter("bang-command", 6, "! followed by a backtick runs a command on some hosts; put a space between them"),
 		frontmatter("bang-fence", 6, "a code fence starting with ! runs a command on some hosts; remove the !"),
@@ -83,14 +97,42 @@ func TestValidate_fixtures(t *testing.T) {
 		frontmatter("booleans", 17, "frontmatter metadata.title-true: "+lowerBool),
 		frontmatter("booleans", 18, "frontmatter metadata.upper-false: "+lowerBool),
 		frontmatter("booleans", 19, "frontmatter metadata.mixed-true: "+boolWord),
+		file("case-clash", "refs/b.md", 0, caseClash),
+		file("case-clash", "skill.md", 0, caseClash),
+		file("definition-forms", "escaped.md", 1, definition),
+		file("definition-forms", "list.md", 1, definition),
+		file("definition-forms", "ordered.md", 1, definition),
+		file("definition-forms", "quote.md", 1, definition),
+		file("definition-forms", "two-lines.md", 4, definition),
 		frontmatter("denied-key", 4, "frontmatter key hooks isn't allowed; the operator can allow it for this vault"),
+		frontmatter("dots-closer", 4, "close the frontmatter with ---, not ..."),
 		frontmatter("empty-description", 3, "frontmatter description: is empty; say what the skill is for"),
-		frontmatter("footnote", 8, "footnote definitions aren't allowed; use inline links"),
+		frontmatter("footnote", 8, definition),
 		frontmatter("hidden-char", 7, "control or format character U+202E; these can hide or reorder text, remove it"),
-		{Folder: ".skills/html-comment", File: ".skills/html-comment/notes.md", Line: 4, Reason: "HTML comments (<!--) aren't allowed; write &lt;!-- in examples"},
+		file("html-comment", "cdata.md", 1, markup),
+		file("html-comment", "doctype.md", 1, markup),
+		file("html-comment", "instruction.md", 3, markup),
+		file("html-comment", "notes.md", 4, markup),
+		frontmatter("implicit-types", 5, "frontmatter metadata.sexagesimal: "+notText),
+		frontmatter("implicit-types", 6, "frontmatter metadata.sexagesimal-seconds: "+notText),
+		frontmatter("implicit-types", 7, "frontmatter metadata.sexagesimal-float: "+notText),
+		frontmatter("implicit-types", 8, "frontmatter metadata.timestamp-t: "+notText),
+		frontmatter("implicit-types", 9, "frontmatter metadata.timestamp-space: "+notText),
+		frontmatter("implicit-types", 10, "frontmatter metadata.timestamp-zone: dates aren't allowed; quote the value"),
+		frontmatter("implicit-types", 11, "frontmatter metadata.short-date: dates aren't allowed; quote the value"),
+		frontmatter("implicit-types", 12, "frontmatter metadata.leading-dot: "+float),
+		frontmatter("implicit-types", 13, "frontmatter metadata.exponent-upper: "+float),
+		frontmatter("implicit-types", 14, "frontmatter metadata.octal-o: "+badInt),
+		frontmatter("implicit-types", 15, "frontmatter metadata.binary: "+badInt),
+		frontmatter("implicit-types", 16, "frontmatter metadata.nan: "+float),
+		frontmatter("implicit-types", 17, "frontmatter metadata.upper-null: "+null),
+		frontmatter("implicit-types", 18, "frontmatter metadata.value-key: "+notText),
+		frontmatter("implicit-types", 19, "frontmatter metadata: some YAML parsers read a key as a number, date or null, not text; quote it"),
+		frontmatter("implicit-types", 20, "frontmatter metadata: keys must be text"),
+		frontmatter("inner-marker", 3, "a frontmatter line starts with --- or ..., which YAML reads as a document marker"),
 		frontmatter("large-frontmatter", 0, "the frontmatter is over the limit of 8 KiB"),
 		{Folder: ".skills/lfs", File: ".skills/lfs/big.md", Reason: "a Git LFS pointer; commit the file itself, outside LFS"},
-		frontmatter("link-definition", 8, "link reference definitions aren't allowed; use inline links"),
+		frontmatter("link-definition", 8, definition),
 		frontmatter("lone-cr", 6, "control or format character U+000D; these can hide or reorder text, remove it"),
 		frontmatter("long-description", 3, "frontmatter description: longer than 1,024 characters"),
 		frontmatter("metadata-list", 5, "frontmatter metadata: must be a map of keys to values"),
@@ -101,6 +143,10 @@ func TestValidate_fixtures(t *testing.T) {
 		{Folder: ".skills/not-md", File: ".skills/not-md/run.sh", Reason: "only .md files are allowed in a skill"},
 		frontmatter("reserved-metadata", 5, "frontmatter metadata: keys starting with io.modelcontextprotocol/ are reserved by the MCP skills extension"),
 		frontmatter("tag-char", 6, "control or format character U+E0041; these can hide or reorder text, remove it"),
+		frontmatter("unassigned", 6, "unassigned code point U+0378; remove it"),
+		frontmatter("unclosed", 1, "the frontmatter has no closing --- line"),
+		frontmatter("variation-selector", 6, "variation selector U+FE0F; these can hide text, remove it"),
+		frontmatter("yaml-comment", 0, "YAML comments aren't allowed in the frontmatter: GitHub doesn't show them"),
 	}
 	if diff := cmp.Diff(want, res.Problems); diff != "" {
 		t.Errorf("problems (-want +got):\n%s", diff)

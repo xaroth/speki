@@ -16,7 +16,9 @@ metadata:
   plus: +5
   big: 9007199254740992
   hidden: "zero\u200bwidth"
-  newline: "two\nlines"
+  tab: "two\tcolumns"
+  selector: "heart\uFE0F"
+  unassigned: "\u0378"
   1: integer key
   on: boolean key
   nested:

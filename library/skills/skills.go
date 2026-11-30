@@ -233,6 +233,9 @@ func precheck(f *folder, lim limits) []Problem {
 		add("", "the folder name must be lower-case letters and digits, in groups joined by single dashes, at most 64 characters")
 	}
 	hasSkill := false
+	// byFold maps each path and folder, in lower case, to how the first entry spells it: case-insensitive
+	// file systems and hosts would merge paths that differ only in case.
+	byFold := make(map[string]string)
 	for _, e := range f.entries {
 		file := safe(e.Path)
 		if e.Path == fp+"/"+skillFile {
@@ -240,6 +243,9 @@ func precheck(f *folder, lim limits) []Problem {
 		}
 		if !validPath(e.Path) {
 			add(file, "the path may hold only letters A-Z and a-z, digits, '.', '_', '-' and '/'; rename it")
+		}
+		if caseClash(byFold, e.Path) {
+			add(file, "differs from another path in the skill only in letter case; rename one")
 		}
 		switch e.Kind {
 		case KindSymlink:
@@ -270,6 +276,28 @@ func precheck(f *folder, lim limits) []Problem {
 		add("", fmt.Sprintf("over the limit of %s of files per skill", size(lim.skillSize)))
 	}
 	return problems
+}
+
+// caseClash records p and its parent folders in byFold and reports whether any of them is spelled
+// differently, in letter case only, from one recorded before.
+func caseClash(byFold map[string]string, p string) bool {
+	clash := false
+	for i := range len(p) + 1 {
+		if i < len(p) && p[i] != '/' {
+			continue
+		}
+		prefix := p[:i]
+		fold := strings.ToLower(prefix)
+		seen, ok := byFold[fold]
+		if !ok {
+			byFold[fold] = prefix
+			continue
+		}
+		if seen != prefix {
+			clash = true
+		}
+	}
+	return clash
 }
 
 func validPath(p string) bool {
