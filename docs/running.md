@@ -244,10 +244,30 @@ their host in `auth.client_metadata_hosts`; local programs register themselves.
 
 Build the binary (below) and start it with `bin/speki --config /path/to/config.yaml`. Without `--config`,
 speki reads the file named by `SPEKI_CONFIG`, then `config.yaml` in the working directory if there is one, and
-otherwise runs on environment variables alone. `speki --version` prints the version. There are no other flags
-or subcommands.
+otherwise runs on environment variables alone. `speki --version` prints the version. The only subcommand is
+[`speki skills lint`](#linting-skills).
 
 For local development, `public_url` may be `http://localhost:<port>` or `http://127.0.0.1:<port>`.
+
+## Linting skills
+
+`speki skills lint [--allow <keys>] <dir>` checks the skills in a local vault checkout with the rules speki
+applies when it serves them, so authors can run it in CI. `<dir>` is the vault root; a path ending in `.skills`
+is read as that folder, with its parent as the root. It needs no configuration.
+
+```sh
+speki skills lint --allow allowed-tools .
+```
+
+- Prints each problem as `<path>[:<line>]: <reason>`, then a summary line such as `3 valid skills, 1 problem`.
+- Exit status: 0 when clean, 1 on any problem, 2 on a usage error, a missing or symlinked `.skills`
+  folder, or a read error.
+- `--allow` is a comma-separated list of frontmatter keys allowed beyond the default ones, each listed
+  once. Pass the `frontmatter` list the operator set for the vault in `skills.vaults`.
+- It reads the files on disk, including ones git ignores or that aren't committed yet. It doesn't follow
+  symlinks: a symlinked skill folder, or a symlink inside a skill, is a problem, as it is when speki
+  serves the vault. It can't see submodules, which speki also reports.
+- It can't check name clashes or the limit of 100 skills per user, which depend on other vaults.
 
 ## Configuration
 
