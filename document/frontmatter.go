@@ -82,6 +82,7 @@ func (f *frontmatter) decode() {
 	err := dec.Decode(&doc)
 	if err != nil && !errors.Is(err, io.EOF) { // EOF: empty, or only comments
 		f.broken = "not valid YAML: " + strings.TrimPrefix(err.Error(), "yaml: ")
+		f.problem = &FrontmatterError{Problem: FrontmatterSyntax, Line: yamlErrorLine(err)}
 		return
 	}
 	// A closing line with a trailing space isn't a closing line, so the block can run on to a later
@@ -89,6 +90,7 @@ func (f *frontmatter) decode() {
 	var more yaml.Node
 	if err == nil && !errors.Is(dec.Decode(&more), io.EOF) {
 		f.broken = "it holds more than one YAML document; is a line meant to close it not exactly ---?"
+		f.problem = &FrontmatterError{Problem: FrontmatterManyDocuments}
 		return
 	}
 	if doc.Kind == 0 { // empty, or only comments
@@ -105,10 +107,12 @@ func (f *frontmatter) decode() {
 	root := doc.Content[0]
 	if root.Kind != yaml.MappingNode {
 		f.broken = "not a list of properties"
+		f.problem = &FrontmatterError{Problem: FrontmatterNotMapping, Line: fileLine(root)}
 		return
 	}
 	if usesAnchors(root) {
 		f.broken = "YAML anchors and aliases aren't allowed"
+		f.problem = &FrontmatterError{Problem: FrontmatterAnchors}
 		return
 	}
 	seen := make(map[string]bool)
@@ -116,11 +120,13 @@ func (f *frontmatter) decode() {
 		key := root.Content[i]
 		if key.Kind != yaml.ScalarNode {
 			f.broken = "property names must be plain text"
+			f.problem = &FrontmatterError{Problem: FrontmatterKeyNotText, Line: fileLine(key)}
 			return
 		}
 		k := key.Value
 		if seen[k] {
 			f.broken = fmt.Sprintf("the key %q appears more than once", k)
+			f.problem = &FrontmatterError{Problem: FrontmatterDuplicateKey, Line: fileLine(key)}
 			return
 		}
 		seen[k] = true
