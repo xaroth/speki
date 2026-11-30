@@ -26,7 +26,7 @@ func TestValidate_fixtures(t *testing.T) {
 	for _, s := range res.Skills {
 		names = append(names, s.Name)
 	}
-	if diff := cmp.Diff([]string{"all-keys", "basic", "crlf"}, names); diff != "" {
+	if diff := cmp.Diff([]string{"all-keys", "basic", "crlf", "dots-indented"}, names); diff != "" {
 		t.Errorf("valid skills (-want +got):\n%s", diff)
 	}
 
@@ -107,7 +107,6 @@ func TestValidate_fixtures(t *testing.T) {
 		file("definition-forms", "two-lines.md", 4, definition),
 		frontmatter("denied-key", 4, "frontmatter key hooks isn't allowed; the operator can allow it for this vault"),
 		frontmatter("dots-closer", 4, "close the frontmatter with ---, not ..."),
-		frontmatter("dots-indented", 5, "a frontmatter line starts with ..., which some parsers read as the end of the frontmatter"),
 		frontmatter("empty-description", 3, "frontmatter description: is empty; say what the skill is for"),
 		frontmatter("footnote", 8, definition),
 		frontmatter("hidden-char", 7, "control or format character U+202E; these can hide or reorder text, remove it"),

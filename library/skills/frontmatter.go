@@ -137,7 +137,7 @@ func readFrontmatter(raw []byte, folderName string, allow []string, lim limits) 
 
 // delimiters checks what document's parser accepts but a skill may not: a block closed by ... or not at
 // all, a --- anywhere inside it, since some hosts end the block at the first --- they find, and lines
-// starting with ..., even indented. It returns nil when raw has no block.
+// starting with the ... marker. It returns nil when raw has no block.
 func delimiters(raw []byte) *lineProblem {
 	lines := strings.Split(strings.TrimPrefix(string(raw), "\ufeff"), "\n")
 	if strings.TrimSuffix(lines[0], "\r") != "---" {
@@ -152,8 +152,8 @@ func delimiters(raw []byte) *lineProblem {
 			return &lineProblem{line: i + 1, reason: "close the frontmatter with ---, not ..."}
 		case strings.Contains(l, "---"):
 			return &lineProblem{line: i + 1, reason: "--- isn't allowed inside the frontmatter: some hosts end the frontmatter at the first ---"}
-		case strings.HasPrefix(strings.TrimLeft(l, " \t"), "..."):
-			return &lineProblem{line: i + 1, reason: "a frontmatter line starts with ..., which some parsers read as the end of the frontmatter"}
+		case strings.HasPrefix(l, "..."):
+			return &lineProblem{line: i + 1, reason: "a frontmatter line starts with ..., which YAML reads as a document marker"}
 		}
 	}
 	return &lineProblem{line: 1, reason: "the frontmatter has no closing --- line"}
