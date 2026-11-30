@@ -11,6 +11,7 @@ import (
 
 	"github.com/xaroth/speki/auth/seal"
 	"github.com/xaroth/speki/gh"
+	"github.com/xaroth/speki/library"
 	"github.com/xaroth/speki/library/index"
 	"github.com/xaroth/speki/mcpserver"
 	"github.com/xaroth/speki/telemetry"
@@ -142,6 +143,14 @@ type SkillVault struct {
 	Repo string `yaml:"repo"`
 	// Frontmatter are the keys this vault's skills may use on top of the default ones.
 	Frontmatter []string `yaml:"frontmatter"`
+}
+
+func (s Skills) library() []library.SkillVault {
+	out := make([]library.SkillVault, 0, len(s.Vaults))
+	for _, v := range s.Vaults {
+		out = append(out, library.SkillVault{Repo: v.Repo, Frontmatter: v.Frontmatter})
+	}
+	return out
 }
 
 // GitHub's rules for account and repository names, loosened to accept any case.

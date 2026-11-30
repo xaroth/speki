@@ -123,6 +123,10 @@ func (l *Library) syncLocked(ctx context.Context, v *Vault, quick bool) (err err
 	if err != nil {
 		return err
 	}
+	err = l.refreshSkills(ctx, v, head)
+	if err != nil {
+		return err
+	}
 
 	if !quick {
 		l.compactLocked(ctx, v)

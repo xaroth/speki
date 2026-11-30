@@ -22,6 +22,7 @@ import (
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/knowledge"
 	"github.com/xaroth/speki/library/index"
+	"github.com/xaroth/speki/library/skills"
 	"github.com/xaroth/speki/vault"
 )
 
@@ -37,6 +38,7 @@ type fakeCopy struct {
 	trees map[string]map[string][]byte // commit -> path -> content
 
 	blobFailures int
+	skills       *skills.Result // the skills catalog; nil until setSkills
 }
 
 func (c *fakeCopy) Index() *index.Index { return c.idx }
@@ -62,6 +64,47 @@ func (c *fakeCopy) Blob(sha string) ([]byte, error) {
 		return nil, errors.New("object not found")
 	}
 	return b, nil
+}
+
+func (c *fakeCopy) Skills() (skills.Result, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.skills == nil {
+		return skills.Result{}, false
+	}
+	return *c.skills, true
+}
+
+// setSkills builds the copy's skills catalog from files, paths relative to the vault root, with their
+// blobs in the copy. Versions are "tree:" and the skill folder.
+func (c *fakeCopy) setSkills(tb testing.TB, files map[string]string) {
+	tb.Helper()
+	var entries []skills.Entry
+	c.mu.Lock()
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		sha := blobID(files[p])
+		c.blobs[sha] = []byte(files[p])
+		entries = append(entries, skills.Entry{Path: p, Kind: skills.KindFile, Size: int64(len(files[p])), SHA: sha})
+	}
+	c.mu.Unlock()
+	res, err := skills.Validate(skills.Input{
+		Entries: entries,
+		Read:    func(e skills.Entry) ([]byte, error) { return []byte(files[e.Path]), nil },
+		Version: func(folder string) (string, error) { return "tree:" + folder, nil },
+	})
+	if err != nil {
+		tb.Fatalf("validate skills: %v", err)
+	}
+	c.mu.Lock()
+	c.skills = &res
+	c.mu.Unlock()
+}
+
+// setBlob replaces a blob's bytes, as a damaged copy would.
+func (c *fakeCopy) setBlob(sha string, content []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.blobs[sha] = content
 }
 
 func (c *fakeCopy) Paths(commit string) ([]string, error) {
@@ -321,6 +364,19 @@ type fakeVaults struct {
 	syncs   int
 	syncErr error
 	hold    chan struct{} // when set, Sync waits for it to close or ctx to end
+	listed  []int64       // SkillVaults
+}
+
+func (v *fakeVaults) SkillVaults() []int64 {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.listed)
+}
+
+func (v *fakeVaults) setListed(ids ...int64) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.listed = ids
 }
 
 func (v *fakeVaults) Copy(id int64) (knowledge.Copy, bool) {

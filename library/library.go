@@ -44,6 +44,8 @@ type Options struct {
 	Opening int
 	// StallTimeout cancels a clone or build that makes no progress for this long. Zero means 5 minutes.
 	StallTimeout time.Duration
+	// Skills are the vaults that may serve skills, in the operator's order.
+	Skills []SkillVault
 }
 
 // Library is the local copy of every vault.
@@ -64,6 +66,12 @@ type Library struct {
 	background sync.WaitGroup
 	closed     atomic.Bool
 	publishMu  sync.Mutex // one publish at a time
+
+	// skillBuilds limits concurrent skills catalog builds. Separate from opening: builds run under the
+	// sync lock, which must never wait for an opening slot.
+	skillBuilds *semaphore.Weighted
+	skillsMu    sync.Mutex
+	skillIDs    []int64 // the repository each Options.Skills entry is bound to; 0 until discovery sees it
 
 	// changed is a broadcast: closing it wakes every waiter at once, which a sync.Cond can't do for
 	// waiters that also watch a context. changedMu guards the variable, not the waiting.
@@ -89,6 +97,9 @@ func New(github githubAPI, opts Options, logger *slog.Logger) *Library {
 		vaults:   make(map[int64]*Vault),
 		opening:  semaphore.NewWeighted(int64(opts.Opening)),
 		changed:  make(chan struct{}),
+
+		skillBuilds: semaphore.NewWeighted(int64(opts.Opening)),
+		skillIDs:    make([]int64, len(opts.Skills)),
 	}
 }
 
@@ -175,6 +186,11 @@ func (l *Library) restore(ctx context.Context, id int64) (*Vault, error) {
 		Bytes:     stats.Bytes,
 	}
 	v.mu.Unlock()
+	// Documents are served without skills when this fails; the next sync tries again.
+	err = l.refreshSkills(ctx, v, v.index.Commit())
+	if err != nil {
+		l.logger.WarnContext(ctx, "building the skills catalog failed", "vault", info.Name, "err", err)
+	}
 	return v, nil
 }
 
@@ -182,12 +198,17 @@ func (l *Library) restore(ctx context.Context, id int64) (*Vault, error) {
 // get their new details, removed ones are closed and their files deleted.
 func (l *Library) Update(ctx context.Context, changes vault.Changes) {
 	for _, info := range slices.Concat(changes.Added, changes.Changed) {
+		l.bind(ctx, info)
 		l.mu.RLock()
 		v, ok := l.vaults[info.RepoID]
 		l.mu.RUnlock()
 		if ok {
 			if v.setInfo(info) {
 				l.background.Go(func() { l.reclone(ctx, v) })
+				continue
+			}
+			if _, listed := l.listed(info.Name); listed != (v.skills.Load() != nil) {
+				l.background.Go(func() { l.refreshSkillsLater(ctx, v) })
 			}
 			continue
 		}

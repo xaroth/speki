@@ -134,6 +134,7 @@ func New(cfg Config, logger *slog.Logger) (*Service, error) {
 			DataDir: cfg.Sync.DataDir,
 			GitURL:  cfg.GitHub.GitURL,
 			Tokens:  func(id int64) gitsync.TokenSource { return github.InstallationTokens(id) },
+			Skills:  cfg.Skills.library(),
 		},
 		logger,
 	)

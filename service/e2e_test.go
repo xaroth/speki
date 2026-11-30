@@ -6,7 +6,38 @@ import (
 
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/gh/ghtest"
+	"github.com/xaroth/speki/service"
 )
+
+// Skill files in a listed vault are served as skills only: the knowledge tools never find, list or read
+// them, and the status page counts them.
+func TestSkillFilesStayOutOfTheKnowledgeTools(t *testing.T) {
+	t.Parallel()
+	g := newGitHub(t, map[string]string{
+		"speki.yaml":              "title: KB\ndescription: Test vault.\nskills: {}\n",
+		"fleet.md":                "# Fleet doctrine\n\nWe fly zeppelins.\n",
+		".skills/deploy/SKILL.md": "---\nname: deploy\ndescription: Deploy the zeppelin.\n---\n# Deploy\n\nUse the quokkaship.\n",
+	}, nil)
+	cfg := testConfig(t, g)
+	cfg.Skills = service.Skills{Vaults: []service.SkillVault{{Repo: kbRepo}}}
+	s := startService(t, cfg)
+	cs := connectMCP(t, s, signIn(t, s).AccessToken)
+
+	if text := callTool(t, cs, "search", map[string]any{"query": "quokkaship"}); strings.Contains(text, ".skills") {
+		t.Errorf("search: got\n%s\nwant no skill files", text)
+	}
+	if text := callTool(t, cs, "list", map[string]any{"vault": kbRepo}); strings.Contains(text, ".skills") {
+		t.Errorf("list: got\n%s\nwant no skill files", text)
+	}
+	if text, isError := tryTool(t, cs, "read", map[string]any{"vault": kbRepo, "path": ".skills/deploy/SKILL.md"}); !isError {
+		t.Errorf("read: got\n%s\nwant an error", text)
+	}
+
+	page := getStatus(t, s)
+	if len(page.Vaults) != 1 || page.Vaults[0].Skills != 1 || page.Vaults[0].SkillProblems != 0 {
+		t.Errorf("status: got %+v, want one skill and no problems", page.Vaults)
+	}
+}
 
 // TestSignInAndSearch runs speki against a fake GitHub: a client registers, the user signs in through
 // the browser flow, and an MCP client uses the token to find, read, write and edit documents.

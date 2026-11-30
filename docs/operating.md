@@ -171,7 +171,9 @@ the `Caddyfile` lists every instance as an upstream, for example `reverse_proxy 
 - `store`: `memory` or `redis`.
 - `vaults`: per vault `name`, `repo_id`, `state` (`serving`, `building`, `failed`), `commit`, `documents`,
   `bytes`, `large` (larger than speki is built for), `last_sync`, `fresh` (when the index was last confirmed
-  current) and `error`.
+  current), `skills` and `skill_problems` (for vaults in `skills.vaults`: valid skills, and problems found
+  building the catalog, such as invalid skill folders or a missing `skills` block; 0 for other vaults) and
+  `error`.
 - `problems`: repositories whose `speki.yaml` couldn't be used, with the reason.
 - `warnings`: configuration warnings, such as the memory store.
 
@@ -184,7 +186,8 @@ it's a plain token of at most 64 characters, otherwise generated. It's in every 
 agents, and on traces, so a user can hand it to whoever runs speki.
 
 Every tool call logs one line at the end with the request ID, GitHub login, client, tool, vault, path, outcome
-and duration. Background work logs discovery changes, sync results, index builds and failures, per vault.
+and duration. Background work logs discovery changes, sync results, index builds, skills catalog builds
+(skills served and problems; a warning when a listed vault has no valid `skills` block) and failures, per vault.
 
 Logs never contain tokens, codes, cookies, document content or SQL. As a safety net under that rule, attributes
 with names like `token`, `code`, `content` or `sql` are redacted.
@@ -202,6 +205,8 @@ with names like `token`, `code`, `content` or `sql` are redacted.
 | `speki_vault_documents` | gauge | `vault` |
 | `speki_vault_bytes` | gauge | `vault`. Markdown bytes indexed |
 | `speki_vault_fresh_timestamp_seconds` | gauge | `vault`. When speki last confirmed the index matches GitHub |
+| `speki_vault_skills` | gauge | `vault`. Valid skills, for vaults in `skills.vaults`. Name clashes and the per-user limit aren't counted |
+| `speki_vault_skill_problems` | gauge | `vault`. Problems found building the skills catalog, for vaults in `skills.vaults` |
 | `speki_sync_total` | counter | `result` (unchanged, applied, rebuilt, deferred, failed) |
 | `speki_write_guard_mismatches_total` | counter | Changes refused because the index and git disagreed on a document: an index bug ([changes.md](changes.md#versions-and-conflicts)) |
 | `speki_signins_total` | counter | `result` (ok, declined, refused, failed) |

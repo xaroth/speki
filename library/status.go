@@ -27,6 +27,8 @@ func (l *Library) publish() {
 	vaultDocuments.Reset()
 	vaultBytes.Reset()
 	vaultFresh.Reset()
+	vaultSkills.Reset()
+	vaultSkillProblems.Reset()
 	for _, s := range l.Status() {
 		up := 0.0
 		if s.State == StateServing && s.Error == "" {
@@ -37,6 +39,10 @@ func (l *Library) publish() {
 		vaultBytes.WithLabelValues(s.Name).Set(float64(s.Bytes))
 		if !s.Fresh.IsZero() {
 			vaultFresh.WithLabelValues(s.Name).Set(float64(s.Fresh.Unix()))
+		}
+		if _, ok := l.listed(s.Name); ok {
+			vaultSkills.WithLabelValues(s.Name).Set(float64(s.Skills))
+			vaultSkillProblems.WithLabelValues(s.Name).Set(float64(s.SkillProblems))
 		}
 	}
 }

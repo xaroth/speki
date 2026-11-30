@@ -31,3 +31,13 @@ var vaultFresh = promauto.NewGaugeVec(prometheus.GaugeOpts{
 	Name: "speki_vault_fresh_timestamp_seconds",
 	Help: "Unix time when speki last confirmed the vault's index matches GitHub.",
 }, []string{"vault"})
+
+var vaultSkills = promauto.NewGaugeVec(prometheus.GaugeOpts{
+	Name: "speki_vault_skills",
+	Help: "Valid skills in a vault listed under skills.vaults, before per-user name clashes and limits.",
+}, []string{"vault"})
+
+var vaultSkillProblems = promauto.NewGaugeVec(prometheus.GaugeOpts{
+	Name: "speki_vault_skill_problems",
+	Help: "Problems found building the skills catalog of a vault listed under skills.vaults.",
+}, []string{"vault"})
