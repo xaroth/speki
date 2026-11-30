@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -105,6 +106,7 @@ func skillsOptions(opts *mcp.ServerOptions) {
 	}
 	caps.AddExtension(skillsExtension, nil)
 	opts.Capabilities = caps
+	// resources/list and resources/templates/list keep the SDK's public default: they're the same for every user.
 	opts.SetCacheable = func(_ context.Context, req mcp.Request, c *mcp.Cacheable) {
 		if _, ok := req.(*mcp.ReadResourceRequest); ok { // skill files are the only resources
 			*c = skillCacheable()
@@ -132,6 +134,9 @@ func (s *Server) addSkills() {
 }
 
 func (s *Server) listSkills(ctx context.Context, _ *mcp.ServerSession, p *listSkillsParams) (*listSkillsResult, error) {
+	if p == nil { // a request without params
+		p = &listSkillsParams{}
+	}
 	res := &listSkillsResult{Cacheable: skillCacheable(), ResultType: resultComplete, Skills: []skillEntry{}}
 	err := s.skillCall(ctx, "skills/list", func(ctx context.Context, g *access.Grant) (skillTarget, error) {
 		page, err := s.kb.Skills(ctx, g, p.Cursor)
@@ -151,6 +156,9 @@ func (s *Server) listSkills(ctx context.Context, _ *mcp.ServerSession, p *listSk
 }
 
 func (s *Server) getSkill(ctx context.Context, _ *mcp.ServerSession, p *getSkillParams) (*getSkillResult, error) {
+	if p == nil { // a request without params
+		p = &getSkillParams{}
+	}
 	res := &getSkillResult{Cacheable: skillCacheable(), ResultType: resultComplete}
 	err := s.skillCall(ctx, "skills/get", func(ctx context.Context, g *access.Grant) (skillTarget, error) {
 		sk, err := s.kb.Skill(ctx, g, p.URI)
@@ -167,7 +175,10 @@ func (s *Server) getSkill(ctx context.Context, _ *mcp.ServerSession, p *getSkill
 }
 
 func (s *Server) readSkillFile(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-	uri := req.Params.URI
+	var uri string
+	if req.Params != nil {
+		uri = req.Params.URI
+	}
 	var res *mcp.ReadResourceResult
 	err := s.skillCall(ctx, "resources/read", func(ctx context.Context, g *access.Grant) (skillTarget, error) {
 		f, err := s.kb.SkillFile(ctx, g, uri)
@@ -215,7 +226,7 @@ func (s *Server) skillCall(ctx context.Context, method string, f func(context.Co
 	if !ok { // unreachable: the grant middleware always sets it
 		return errors.New("not signed in")
 	}
-	target, err := f(ctx, g)
+	target, err := runSkill(ctx, g, f)
 	outcome := "ok"
 	kerr, isKnowledge := errors.AsType[*knowledge.Error](err)
 	switch {
@@ -230,8 +241,9 @@ func (s *Server) skillCall(ctx context.Context, method string, f func(context.Co
 		outcome = string(knowledge.CodeTimeout)
 		s.logger.WarnContext(ctx, "skills request ran out of time", "method", method, "login", g.User().Login, "err", err)
 		err = internalError("timeout: the request ran out of time. Try again. Request ID: %s", telemetry.RequestIDFrom(ctx))
-	case ctx.Err() != nil:
+	case ctx.Err() != nil: // the client went away or gave up
 		outcome = "canceled"
+		err = internalError("canceled: the request ended before speki answered. Request ID: %s", telemetry.RequestIDFrom(ctx))
 	default:
 		outcome = string(knowledge.CodeUnavailable)
 		s.logger.ErrorContext(ctx, "skills request failed", "method", method, "login", g.User().Login, "err", err)
@@ -255,6 +267,17 @@ func (s *Server) skillCall(ctx context.Context, method string, f func(context.Co
 	}
 	s.logger.InfoContext(ctx, "skills request", attrs...)
 	return err
+}
+
+// runSkill runs f, turning a panic into an error: the SDK runs custom methods without a recover, so a
+// panic would end the process.
+func runSkill(ctx context.Context, g *access.Grant, f func(context.Context, *access.Grant) (skillTarget, error)) (target skillTarget, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	return f(ctx, g)
 }
 
 func internalError(format string, args ...any) error {

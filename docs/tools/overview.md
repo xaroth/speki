@@ -42,9 +42,9 @@ The server is named `speki`, or `<name>` when the operator sets `instance.name`.
 `instance.title`, or "Speki knowledge base".
 
 The server's instructions are the text a client loads at the start of a session, and they decide whether
-an agent thinks of speki at all. Claude Code cuts them at 4,096 characters, and at 2,048 before v2.1.296, so
-they lead with what speki holds and when to search it, and leave per-tool detail to the tool descriptions and the `guide` tool. In
-order, they say:
+an agent thinks of speki at all. Claude Code cuts them at 4,096 characters, and at 2,048 before v2.1.296,
+so they lead with what speki holds and when to search it, and leave per-tool detail to the tool
+descriptions and the `guide` tool. In order, they say:
 
 1. Speki is the team's shared knowledge base, for what the code can't tell: how systems work, why
    decisions were made, runbooks, conventions, gotchas and past incidents, written down by the team as
@@ -69,9 +69,9 @@ order, they say:
 With `instance.description` set, the first paragraph is replaced by the instance's own title and
 description (`Speki "<title>": <description>`, or `Speki: <description>` without a title), so an agent
 connected to several spekis can tell them apart. The rest is the same. The description is at most 300
-characters, which keeps the whole text under 2,048 characters, skills line included. The instructions stop short of telling the model
-to ignore other sources: Anthropic's connector review rejects descriptions that interfere with other
-tools.
+characters, which keeps the whole text under 2,048 characters, skills line included. The instructions stop
+short of telling the model to ignore other sources: Anthropic's connector review rejects descriptions that
+interfere with other tools.
 
 ## Protocol
 

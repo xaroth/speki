@@ -7,8 +7,8 @@ The server instructions are short because clients cut them, Claude Code at 4,096
 v2.1.296). `guide` carries the longer version: when to search and when to write, how search treats words
 and the vaults covering a repository, how to browse, query, read long documents in parts and page through
 history, how changes, versions and conflicts work, the document format and core fields, link style, what
-an error looks like, and the trust rule for fenced text. It also carries what instructions can't: the vaults this user can
-see, which differ per user.
+an error looks like, and the trust rule for fenced text. It also carries what instructions can't: the
+vaults this user can see, which differ per user.
 
 ## Input
 

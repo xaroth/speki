@@ -692,3 +692,85 @@ func TestSkillsInListAndGuide_NoScope(t *testing.T) {
 		})
 	}
 }
+
+// rpcError returns the error of a JSON-RPC response, failing when there's none.
+func rpcError(tb testing.TB, rec *httptest.ResponseRecorder) jsonrpc.Error {
+	tb.Helper()
+	if rec.Code != http.StatusOK {
+		tb.Fatalf("got status %d, want %d: %s", rec.Code, http.StatusOK, rec.Body)
+	}
+	var resp struct {
+		Error *jsonrpc.Error `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		tb.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	if resp.Error == nil {
+		tb.Fatalf("got %s, want a JSON-RPC error", rec.Body)
+	}
+	return *resp.Error
+}
+
+// A request may leave out params or send null: it's served as if they were empty.
+func TestSkillsWithoutParams(t *testing.T) {
+	t.Parallel()
+	f := newSkillsFixture(t, mcpserver.Options{Skills: true})
+	testCases := []struct {
+		name   string
+		method string
+		params string // the params member, if any
+	}{
+		{name: "list without params", method: "skills/list"},
+		{name: "list with null params", method: "skills/list", params: `,"params":null`},
+		{name: "get without params", method: "skills/get"},
+		{name: "get with null params", method: "skills/get", params: `,"params":null`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			body := `{"jsonrpc":"2.0","id":2,"method":"` + testCase.method + `"` + testCase.params + `}`
+			rec := post(t, f.h, "alice", body)
+			if testCase.method == "skills/list" {
+				var got struct {
+					Skills []json.RawMessage `json:"skills"`
+				}
+				if err := json.Unmarshal(rpcResult(t, rec), &got); err != nil {
+					t.Fatal(err)
+				}
+				if len(got.Skills) != 50 {
+					t.Errorf("got %d skills, want the first page of 50", len(got.Skills))
+				}
+				return
+			}
+			got := rpcError(t, rec)
+			want := "there's no skill file at  that you're served"
+			if got.Code != jsonrpc.CodeInvalidParams || got.Message != want {
+				t.Errorf("got %d %q, want -32602 %q", got.Code, got.Message, want)
+			}
+		})
+	}
+}
+
+// panicKB panics in the skills methods.
+type panicKB struct{ skillKB }
+
+func (panicKB) Skills(context.Context, *access.Grant, string) (knowledge.SkillPage, error) {
+	panic("boom")
+}
+
+func TestSkillsPanic(t *testing.T) {
+	t.Parallel()
+	logs := &safeBuffer{}
+	logger := telemetry.NewLogger(logs, slog.LevelInfo)
+	kb := panicKB{skillKB{fakeKB: &fakeKB{}}}
+	srv := mcpserver.New(fakeAuth{}, skillResolver{}, kb, mcpserver.Identity{}, mcpserver.Options{Skills: true}, "test", logger)
+	h := telemetry.RequestID(srv.Handler())
+
+	got := rpcError(t, post(t, h, "alice", `{"jsonrpc":"2.0","id":2,"method":"skills/list","params":{}}`))
+	if got.Code != jsonrpc.CodeInternalError || !strings.HasSuffix(got.Message, "request ID "+requestID) || strings.Contains(got.Message, "boom") {
+		t.Errorf("got %d %q, want -32603 with the request ID and not the panic", got.Code, got.Message)
+	}
+	if n := len(logs.logged(t, "skills request failed")); n != 1 {
+		t.Errorf("got %d failure log lines, want 1", n)
+	}
+}
