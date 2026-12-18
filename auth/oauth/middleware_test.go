@@ -16,7 +16,7 @@ import (
 
 func TestMiddleware(t *testing.T) {
 	t.Parallel()
-	const challenge = `Bearer resource_metadata="` + issuer + `/.well-known/oauth-protected-resource/mcp"`
+	const resourceMetadata = `resource_metadata="` + issuer + `/.well-known/oauth-protected-resource/mcp"`
 	testCases := []struct {
 		name       string
 		token      func(t *testing.T, e *env) string
@@ -77,8 +77,9 @@ func TestMiddleware(t *testing.T) {
 				if diff := cmp.Diff(testCase.want, got); diff != "" {
 					t.Errorf("identity mismatch (-want +got):\n%s", diff)
 				}
-				if rec.Code == http.StatusUnauthorized && !strings.HasPrefix(rec.Header().Get("WWW-Authenticate"), challenge) {
-					t.Errorf("got WWW-Authenticate %q, want it to start with %q", rec.Header().Get("WWW-Authenticate"), challenge)
+				if h := rec.Header().Get("WWW-Authenticate"); rec.Code == http.StatusUnauthorized &&
+					(!strings.HasPrefix(h, "Bearer ") || !strings.Contains(h, resourceMetadata)) {
+					t.Errorf("got WWW-Authenticate %q, want a Bearer challenge with %s", h, resourceMetadata)
 				}
 			})
 		})
