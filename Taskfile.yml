@@ -6,7 +6,7 @@ vars:
   BIN_DIR: bin
   # The search index needs FTS5; loading extensions is compiled out.
   TAGS: sqlite_fts5,sqlite_omit_load_extension
-  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.9.0
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
   VERSION:
     sh: git describe --tags --always --dirty 2>/dev/null || echo dev
 
