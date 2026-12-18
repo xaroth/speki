@@ -21,6 +21,11 @@ set to the same address.
 
 Publish only the public port. Prometheus scrapes the internal one from inside the container or cluster
 network, so `/metrics` and `/status` are never reachable from outside, whatever the proxy in front forwards.
+
+`metrics_listen` defaults to `127.0.0.1:9090`, reachable only from the same host, because `/status` names
+every vault. Earlier versions defaulted to `:9090`. A container or pod that Prometheus scrapes from elsewhere
+sets `metrics_listen: ":9090"`, as [running.md](running.md#3-write-the-configuration) does; without it,
+scrapes and the `wget` check there fail after upgrading.
 A separate server, rather than a path rule, means a routing mistake on the public side can't expose them.
 
 Speki serves plain HTTP; put it behind something that terminates TLS. All URLs speki hands out are built

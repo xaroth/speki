@@ -11,8 +11,8 @@ RUN CGO_ENABLED=1 go build -tags 'sqlite_fts5,sqlite_omit_load_extension' \
 FROM gcr.io/distroless/base-debian12:nonroot@sha256:7f0c72cd138b442ae0deeb69c08b1acf5525439ba251a49ad93c320a061567e5
 COPY --from=build /out/speki /usr/local/bin/speki
 WORKDIR /etc/speki
-# Only the public port is exposed. Prometheus scrapes the internal port (9090) over the container
-# network; don't publish it.
+# Only the public port is exposed. Prometheus scrapes the internal port over the container network,
+# which needs metrics_listen: ":9090" (the default is loopback only); don't publish it.
 EXPOSE 8080
 VOLUME /var/lib/speki
 ENTRYPOINT ["/usr/local/bin/speki"]

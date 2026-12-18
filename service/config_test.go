@@ -37,7 +37,7 @@ func TestNew(t *testing.T) {
 		},
 		{
 			name: "same address by default",
-			cfg:  with(func(c *service.Config) { c.Listen = ":9090" }),
+			cfg:  with(func(c *service.Config) { c.Listen = "127.0.0.1:9090" }),
 			want: []string{"metrics_listen"},
 		},
 		{
@@ -54,6 +54,30 @@ func TestNew(t *testing.T) {
 			name: "plain http public URL",
 			cfg:  with(func(c *service.Config) { c.PublicURL = "http://speki.example.com" }),
 			want: []string{"https"},
+		},
+		{
+			name: "plain http GitHub URLs",
+			cfg: with(func(c *service.Config) {
+				c.GitHub.APIURL, c.GitHub.GitURL, c.GitHub.OAuthURL = "http://ghe.example.com/api/v3", "http://ghe.example.com", "http://ghe.example.com"
+			}),
+			want: []string{"github.api_url", "github.git_url", "github.oauth_url", "must be https"},
+		},
+		{
+			name: "GitHub URLs that aren't URLs",
+			cfg: with(func(c *service.Config) {
+				c.GitHub.APIURL, c.GitHub.GitURL, c.GitHub.OAuthURL = "api.github.com", "relative/path", "https://user:pw@github.com"
+			}),
+			want: []string{"github.api_url", "github.git_url", "github.oauth_url", "isn't a plain URL"},
+		},
+		{
+			name: "https and loopback GitHub URLs",
+			cfg: with(func(c *service.Config) {
+				c.GitHub.APIURL, c.GitHub.OAuthURL = "https://ghe.example.com/api/v3", "http://[::1]:8000"
+			}),
+		},
+		{
+			name: "plain http loopback public URL",
+			cfg:  with(func(c *service.Config) { c.PublicURL = "http://127.0.0.1:8080" }),
 		},
 		{
 			name: "bad single key",
@@ -157,6 +181,18 @@ func TestNew(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDefaultMetricsListenIsLoopback(t *testing.T) {
+	t.Parallel()
+	got := service.WithDefaults(service.Config{}).MetricsListen
+	host, _, err := net.SplitHostPort(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		t.Errorf("metrics_listen defaults to %q, want a loopback address", got)
 	}
 }
 

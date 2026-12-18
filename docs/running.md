@@ -85,6 +85,9 @@ github:
 auth:
   keys_file: /run/secrets/speki-keys.yaml
 
+# Internal server: metrics and status. The default, 127.0.0.1:9090, is unreachable from other containers.
+metrics_listen: ":9090"
+
 sync:
   # Required in the image: the default, "data" in the working directory, isn't writable there.
   data_dir: /var/lib/speki
@@ -290,7 +293,7 @@ read, so a config file baked into an image can be overridden at deploy time.
 |---|---|---|
 | `public_url` | required | The URL clients use. `https`, no path. Tokens are bound to it |
 | `listen` | `:8080` | Public server: MCP, sign-in, health checks |
-| `metrics_listen` | `:9090` | Internal server: metrics and status. Must differ from `listen` |
+| `metrics_listen` | `127.0.0.1:9090` | Internal server: metrics and status. Must differ from `listen`. Set `:9090` in a container so Prometheus can reach it |
 | `github.app_id` | required | The GitHub App's ID |
 | `github.private_key` | required | The app's private key, PEM. Usually `private_key_file` |
 | `github.client_id` | required | The app's client ID |
@@ -319,7 +322,8 @@ people may connect to more than one speki, so their agents know which one to sea
 
 `config.example.yaml` in the repository has every key an operator normally sets, with comments.
 `github.api_url`, `github.git_url` and `github.oauth_url` point speki at another GitHub (defaults
-`https://api.github.com/`, `https://github.com` and `https://github.com`) and are meant for tests.
+`https://api.github.com/`, `https://github.com` and `https://github.com`) and are meant for tests. They must
+be `https`, except on a loopback host; `git_url` may also be an absolute local path.
 
 ## Keys
 

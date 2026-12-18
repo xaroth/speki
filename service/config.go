@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -85,9 +86,11 @@ type GitHub struct {
 	// AllowedAccounts are the numeric IDs of the accounts whose installations count. Empty means the
 	// account that owns the app.
 	AllowedAccounts []int64 `yaml:"allowed_accounts"`
-	APIURL          string  `yaml:"api_url"`   // default https://api.github.com/
-	GitURL          string  `yaml:"git_url"`   // default https://github.com
-	OAuthURL        string  `yaml:"oauth_url"` // default https://github.com
+	// APIURL, GitURL and OAuthURL must be https, except on a loopback host. GitURL may also be a local
+	// path.
+	APIURL   string `yaml:"api_url"`   // default https://api.github.com/
+	GitURL   string `yaml:"git_url"`   // default https://github.com
+	OAuthURL string `yaml:"oauth_url"` // default https://github.com
 }
 
 // Sync configures the local copies of vaults.
@@ -199,7 +202,7 @@ func (c Config) withDefaults() Config {
 		c.Listen = ":8080"
 	}
 	if c.MetricsListen == "" {
-		c.MetricsListen = ":9090"
+		c.MetricsListen = "127.0.0.1:9090"
 	}
 	if c.GitHub.GitURL == "" {
 		c.GitHub.GitURL = "https://github.com"
@@ -259,6 +262,11 @@ func (c Config) validate() error {
 		errs = append(errs, errors.New("github.client_id and github.client_secret are required"))
 	}
 	errs = append(errs, checkPublicURL(c.PublicURL))
+	if c.GitHub.APIURL != "" {
+		errs = append(errs, checkGitHubURL("github.api_url", c.GitHub.APIURL, false))
+	}
+	errs = append(errs, checkGitHubURL("github.git_url", c.GitHub.GitURL, true))
+	errs = append(errs, checkGitHubURL("github.oauth_url", c.GitHub.OAuthURL, false))
 	switch {
 	case c.Auth.Key == "" && c.Auth.Keys == "":
 		errs = append(errs, errors.New("auth.key or auth.keys (or auth.key_file or auth.keys_file) is required"))
@@ -338,10 +346,40 @@ func checkPublicURL(raw string) error {
 	if u.Path != "" {
 		return fmt.Errorf("public_url %q must not have a path: speki's routes are at the root", raw)
 	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
-	devHTTP := u.Scheme == "http" && local
-	if u.Scheme != "https" && !devHTTP {
+	if !secureScheme(u) {
 		return fmt.Errorf("public_url %q must be https", raw)
 	}
 	return nil
+}
+
+// checkGitHubURL requires https, except on a loopback host, so tokens and the client secret never cross
+// the network in the clear. localPath also accepts an absolute local path, which never leaves the machine.
+func checkGitHubURL(key, raw string, localPath bool) error {
+	if localPath && filepath.IsAbs(raw) {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil {
+		return fmt.Errorf("%s %q isn't a plain URL", key, raw)
+	}
+	if !secureScheme(u) {
+		return fmt.Errorf("%s %q must be https", key, raw)
+	}
+	return nil
+}
+
+// secureScheme reports whether u is https, or http on a loopback host.
+func secureScheme(u *url.URL) bool {
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		host := u.Hostname()
+		if host == "localhost" {
+			return true
+		}
+		ip := net.ParseIP(host)
+		return ip != nil && ip.IsLoopback()
+	}
+	return false
 }
