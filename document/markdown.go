@@ -39,8 +39,9 @@ const ParseLimit = 2 * time.Second
 // errTooComplex is returned for a body over one of the caps in budget. It depends on the content only.
 var errTooComplex = errors.New("the markdown is too complex to parse")
 
-// errTooSlow is returned for a body that took longer than its time limit. It depends on the load too.
-var errTooSlow = errors.New("the markdown took too long to parse")
+// ErrTooSlow is returned by Parse for a body that took longer than its time limit. Unlike the other
+// errors it depends on the load too, so trying again may work.
+var ErrTooSlow = errors.New("the markdown took too long to parse")
 
 // budgetKey holds the *budget of the parse in progress.
 var budgetKey = parser.NewContextKey()
@@ -49,11 +50,15 @@ const (
 	// maxDelimiters is how many emphasis and strikethrough delimiters one block may have; goldmark pairs
 	// them in quadratic time. Past it they are plain text.
 	maxDelimiters = 1000
-	// meterPerByte and meterBase set the work the inline parsers may do, in bytes and lines scanned. Real
-	// documents stay under 1 per byte, short of a paragraph of thousands of lines with a bracket on each; at
-	// the limit a parse takes under a second.
+	// meterPerByte and meterBase set the work the inline parsers may do, in bytes and lines scanned. Prose,
+	// tables and link lists stay under 1 per byte; a paragraph of thousands of lines with a bracket on each
+	// can reach a few hundred. At the limit a parse takes under a second.
 	meterPerByte = 320
 	meterBase    = 1 << 24
+	// cellBase plus one per byte of the body is how many table cells a body may have. goldmark pads every
+	// row to the header's width, so a wide header over many short rows makes cells the source doesn't
+	// hold, about 170 bytes each.
+	cellBase = 1 << 16
 )
 
 // parseMarkdown collects headings and links from body. bodyLine is the file line the body starts on.
@@ -62,6 +67,7 @@ func parseMarkdown(body string, bodyLine int, docPath string, limit time.Duratio
 	b := &budget{
 		deadline: time.Now().Add(limit),
 		work:     meterBase + meterPerByte*len(src),
+		cells:    cellBase + len(src),
 	}
 	pc := parser.NewContext()
 	pc.Set(budgetKey, b)
@@ -70,7 +76,7 @@ func parseMarkdown(body string, bodyLine int, docPath string, limit time.Duratio
 	case b.tooComplex:
 		return nil, nil, errTooComplex
 	case b.timedOut || time.Now().After(b.deadline):
-		return nil, nil, errTooSlow
+		return nil, nil, ErrTooSlow
 	}
 
 	var headings []Heading
@@ -120,6 +126,8 @@ type budget struct {
 	deadline   time.Time
 	calls      int
 	work       int // bytes the metered inline parsers may still scan
+	pending    int // a "<" scan charged unless the parser consumes it
+	cells      int // table cells the body may still make
 	block      ast.Node
 	delimiters int // in block
 	tooComplex bool
@@ -183,8 +191,9 @@ func (budgetGate) Parse(parent ast.Node, block text.Reader, pc parser.Context) a
 	if b.delimiters <= maxDelimiters {
 		return nil
 	}
-	// Up to the next character another parser than emphasis, strikethrough or linkify may want.
-	end := bytes.IndexAny(line[1:], "[]!`<\\\r\n")
+	// Up to the next character another parser than emphasis or strikethrough may want; linkify starts at
+	// a space.
+	end := bytes.IndexAny(line[1:], " []!`<\\\r\n")
 	if end < 0 {
 		end = len(line) - 1
 	}
@@ -227,7 +236,10 @@ func (m metered) Parse(parent ast.Node, block text.Reader, pc parser.Context) as
 	if n := lines.Len(); n > 0 {
 		size = lines.At(n-1).Stop - lines.At(0).Start
 	}
-	return m.InlineParser.Parse(parent, meterReader{Reader: block, b: b, lines: lines.Len(), size: size}, pc)
+	node := m.InlineParser.Parse(parent, meterReader{Reader: block, b: b, lines: lines.Len(), size: size}, pc)
+	b.spend(b.pending)
+	b.pending = 0
+	return node
 }
 
 func (m metered) CloseBlock(parent ast.Node, block text.Reader, pc parser.Context) {
@@ -238,8 +250,8 @@ func (m metered) CloseBlock(parent ast.Node, block text.Reader, pc parser.Contex
 
 // meterReader charges what a call on a block reader costs: bytes advanced, the lines Value walks back from
 // the end of the block, a
-// closure search that fails runs to the end of the block, and a "<" destination is scanned to the end of
-// the line even when it isn't closed.
+// closure search that fails runs to the end of the block, and a scan from "<" (a link destination,
+// autolink or HTML) that isn't consumed ran to the next ">".
 type meterReader struct {
 	text.Reader
 	b           *budget
@@ -247,6 +259,7 @@ type meterReader struct {
 }
 
 func (r meterReader) Advance(n int) {
+	r.b.pending = 0
 	r.b.spend(n)
 	r.Reader.Advance(n)
 }
@@ -260,7 +273,11 @@ func (r meterReader) Value(seg text.Segment) []byte {
 func (r meterReader) PeekLine() ([]byte, text.Segment) {
 	line, seg := r.Reader.PeekLine()
 	if len(line) > 0 && line[0] == '<' {
-		r.b.spend(len(line))
+		// These scans stop at ">", or run to the end of the line without one.
+		r.b.pending = len(line)
+		if i := bytes.IndexByte(line, '>'); i >= 0 {
+			r.b.pending = i + 1
+		}
 	}
 	return line, seg
 }
@@ -275,7 +292,8 @@ func (r meterReader) FindClosure(opener, closer byte, options text.FindClosureOp
 	return segs, found
 }
 
-// paragraphTransformers is goldmark's default, with the link reference transformer windowed.
+// paragraphTransformers is goldmark's default, with the link reference transformer windowed, and the
+// table cell count checked before the table extension's transformer (200) runs.
 func paragraphTransformers() []util.PrioritizedValue {
 	out := parser.DefaultParagraphTransformers()
 	for i, t := range out {
@@ -283,7 +301,46 @@ func paragraphTransformers() []util.PrioritizedValue {
 			out[i].Value = boundedRefs{parser.LinkReferenceParagraphTransformer}
 		}
 	}
-	return out
+	return append(out, util.Prioritized(tableCells{}, 199))
+}
+
+// tableCells charges the cells a table would get, its delimiter row's width times its rows, to the budget.
+// Past it the parse is too complex, and the paragraph is dropped so the table is never built.
+type tableCells struct{}
+
+func (tableCells) Transform(node *ast.Paragraph, reader text.Reader, pc parser.Context) {
+	b, _ := pc.Get(budgetKey).(*budget)
+	if b == nil {
+		return
+	}
+	lines := node.Lines()
+	src := reader.Source()
+	for i := 1; i < lines.Len(); i++ {
+		seg := lines.At(i)
+		line := bytes.TrimSpace(seg.Value(src))
+		if !isTableDelimiter(line) {
+			continue
+		}
+		b.cells -= (bytes.Count(line, []byte("|")) + 1) * (lines.Len() - i + 1)
+		if b.cells < 0 {
+			b.tooComplex = true
+			node.Parent().RemoveChild(node.Parent(), node)
+		}
+		return
+	}
+}
+
+// isTableDelimiter reports whether line could be a table's delimiter row, like "|---|:-:|".
+func isTableDelimiter(line []byte) bool {
+	if !bytes.ContainsRune(line, '-') {
+		return false
+	}
+	for _, c := range line {
+		if c != '|' && c != '-' && c != ':' && c != ' ' && c != '\t' {
+			return false
+		}
+	}
+	return true
 }
 
 // boundedRefs runs the link reference transformer on at most refWindow lines at a time. goldmark takes

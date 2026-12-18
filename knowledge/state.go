@@ -111,6 +111,9 @@ func (st state) prepareDocument(ctx context.Context, path string, current, next 
 	if current != nil {
 		var err error
 		cur, err = document.Parse(path, current)
+		if errors.Is(err, document.ErrTooSlow) {
+			return nil, errorf(CodeTimeout, "parsing the current %s took too long. Try again", path)
+		}
 		if err != nil {
 			// The current file is unusable; valid content replaces it, but mustn't set keys agents can't.
 			cur = &document.Document{}
@@ -122,6 +125,9 @@ func (st state) prepareDocument(ctx context.Context, path string, current, next 
 		return nil, documentError(fmt.Errorf("%w: the document is larger than %d bytes", document.ErrTooLarge, document.MaxSize))
 	}
 	d, err := document.Parse(path, next)
+	if errors.Is(err, document.ErrTooSlow) {
+		return nil, errorf(CodeTimeout, "parsing the content took too long. Try again")
+	}
 	if err != nil {
 		return nil, errorf(CodeInvalid, "the content can't be used: %s", err)
 	}

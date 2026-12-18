@@ -111,11 +111,19 @@ func TestParsePathological(t *testing.T) {
 		{name: "unclosed links on lines", unit: "\n[a](", wantComplex: true},
 		{name: "labels on lines", unit: "[a]\n", wantComplex: true},
 		{name: "unclosed html", unit: "<a ", wantComplex: true},
+		{name: "rows padded to a wide header", unit: "", wantComplex: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			raw := []byte(strings.Repeat(testCase.unit, (document.MaxSize-1)/len(testCase.unit)))
+			var raw []byte
+			if testCase.unit == "" {
+				// goldmark pads every row to the header's width: 2,000 columns over 1,000 rows is 11 KB
+				// of source and 2 million cells.
+				raw = []byte(strings.Repeat("|h", 2000) + "|\n" + strings.Repeat("|-", 2000) + "|\n" + strings.Repeat("|x\n", 1000))
+			} else {
+				raw = []byte(strings.Repeat(testCase.unit, (document.MaxSize-1)/len(testCase.unit)))
+			}
 			start := time.Now()
 			_, err := document.ParseWithin("x.md", raw, time.Hour)
 			if elapsed := time.Since(start); elapsed > time.Minute {
@@ -159,9 +167,11 @@ func TestParseLargeOrdinary(t *testing.T) {
 		},
 		{
 			name:      "links after emphasis past its cap",
-			raw:       strings.Repeat("*a* ", 1500) + "[x](y.md) [[z]]\n",
-			wantLinks: []string{"y.md", "[[z]]"},
+			raw:       strings.Repeat("*a* ", 1500) + "[x](y.md) [[z]] *b* https://example.com/u\n",
+			wantLinks: []string{"y.md", "[[z]]", "https://example.com/u"},
 		},
+		{name: "inline html on one long line", raw: strings.Repeat("x <span>y</span> ", 30000) + "\n"},
+		{name: "wide table", raw: "|" + strings.Repeat(" h |", 50) + "\n|" + strings.Repeat("---|", 50) + "\n" + strings.Repeat("|"+strings.Repeat(" c |", 50)+"\n", 5000)},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

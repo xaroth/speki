@@ -34,7 +34,7 @@ func (x *Index) Build(ctx context.Context, commit string, files iter.Seq2[Change
 	if err != nil {
 		return fmt.Errorf("build: new generation %d: %w", n, err)
 	}
-	count, err := fill(ctx, g.writer, commit, files, x.logger)
+	count, err := fill(ctx, g.writer, commit, files, x.parsing, x.logger)
 	if err != nil {
 		g.close(true)
 		return err
@@ -56,6 +56,7 @@ func fill(
 	db *sql.DB,
 	commit string,
 	files iter.Seq2[Change, error],
+	parsing Limiter,
 	logger *slog.Logger,
 ) (int, error) {
 	_, err := db.ExecContext(ctx, "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF")
@@ -95,7 +96,10 @@ func fill(
 	for range runtime.GOMAXPROCS(0) {
 		parsers.Go(func() error {
 			for c := range in {
-				r, err := rowOf(c)
+				r, err := parseRow(pctx, parsing, c)
+				if errors.Is(err, errNotParsed) {
+					return err
+				}
 				if err != nil {
 					logger.WarnContext(ctx, "indexing an unusable file as broken", "path", c.Path, "err", err)
 				}

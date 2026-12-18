@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -29,6 +30,20 @@ type row struct {
 	tagList                                 []string
 	links                                   []document.Link
 	headings                                []document.Heading
+}
+
+// errNotParsed wraps the error of a parse that never started, which isn't the file's fault.
+var errNotParsed = errors.New("not parsed")
+
+// parseRow is rowOf, holding the bytes it parses of parsing.
+func parseRow(ctx context.Context, parsing Limiter, c Change) (row, error) {
+	n := int64(min(len(c.Content), document.MaxSize))
+	err := parsing.Acquire(ctx, n)
+	if err != nil {
+		return row{}, fmt.Errorf("%w: %w", errNotParsed, err)
+	}
+	defer parsing.Release(n)
+	return rowOf(c)
 }
 
 // rowOf parses c into a row. A file that can't be parsed gets a broken row, with the parse error beside
