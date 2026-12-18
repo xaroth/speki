@@ -241,6 +241,8 @@ func TestChangeRejects(t *testing.T) {
 		"body.md":                "# B\n\nab ab ab\n",
 		"taken.md":               "# Taken\n",
 		"broken.md":              "---\ntitle: [\n---\nBody text.\n",
+		"spaces.md":              "# S\n" + strings.Repeat(" ", document.MaxSize-4),
+		"letters.md":             "# L\n" + strings.Repeat("a", document.MaxSize-4),
 	}))
 	f.copy(ours.RepoID).setFile("c1", "huge.md", []byte("too large to index"))
 	readOnly := access.NewGrant(access.User{Login: "octocat", Token: "ghu_x"}, []vault.Vault{ours, shared}, []int64{ours.RepoID})
@@ -302,8 +304,15 @@ func TestChangeRejects(t *testing.T) {
 
 		{name: "edit without old text", req: edit("", "x"), code: knowledge.CodeInvalid},
 		{name: "edit of text that isn't there", req: edit("not there", "x"), code: knowledge.CodeInvalid},
-		{name: "edit of text that's there twice", req: edit("Edge proxy", "Proxy"), code: knowledge.CodeInvalid, wantMessage: "2 times"},
-		{name: "edit of overlapping matches", req: knowledge.EditRequest{Vault: "ours/kb", Path: "body.md", OldText: "ab ab", NewText: "x"}, code: knowledge.CodeInvalid, wantMessage: "2 times"},
+		{name: "edit of text that's there twice", req: edit("Edge proxy", "Proxy"), code: knowledge.CodeInvalid, wantMessage: "more than once"},
+		{name: "edit of overlapping matches", req: knowledge.EditRequest{Vault: "ours/kb", Path: "body.md", OldText: "ab ab", NewText: "x"}, code: knowledge.CodeInvalid, wantMessage: "more than once"},
+		// Counting every overlapping match of a long old_text in a long document took seconds under the write lock.
+		{name: "edit of a long text with many overlapping matches", req: knowledge.EditRequest{Vault: "ours/kb", Path: "letters.md", OldText: strings.Repeat("a", 512<<10), NewText: "b"}, code: knowledge.CodeInvalid, wantMessage: "more than once"},
+		{name: "edit with old text longer than a document", req: edit(strings.Repeat("x", document.MaxSize+1), "x"), code: knowledge.CodeInvalid, wantMessage: "old_text is longer"},
+		{name: "edit with new text longer than a document", req: edit("Edge proxy", strings.Repeat("x", document.MaxSize+1)), code: knowledge.CodeTooLarge, wantMessage: "new_text is longer"},
+		// Building this result would take about 512 GiB; it has to be refused before replacing.
+		{name: "replace all growing past the limit", req: knowledge.EditRequest{Vault: "ours/kb", Path: "spaces.md", OldText: " ", NewText: strings.Repeat("x", 512<<10), ReplaceAll: true}, code: knowledge.CodeTooLarge, wantMessage: "replacing old_text"},
+		{name: "replace all growing just past the limit", req: knowledge.EditRequest{Vault: "ours/kb", Path: "spaces.md", OldText: "S\n ", NewText: "S\n  ", ReplaceAll: true}, code: knowledge.CodeTooLarge, wantMessage: "replacing old_text"},
 		{name: "create with a key the vault doesn't allow", req: write("new.md", "---\ntitle: A\npublish: true\n---\n"), code: knowledge.CodeInvalid, wantMessage: `"publish" can't be added`},
 		{name: "edit adding a key the vault doesn't allow", req: edit("tags: [edge]", "tags: [edge]\npublish: true"), code: knowledge.CodeInvalid, wantMessage: `"publish" can't be added`},
 		{name: "create with related to a missing document", req: write("new.md", "---\ntitle: A\nrelated: [README.md, nope.md, \"[[nope]]\"]\n---\n"), code: knowledge.CodeInvalid, wantMessage: `related: "nope.md" isn't a document in this vault; related: "[[nope]]"`},
