@@ -117,6 +117,10 @@ func (st state) prepareDocument(ctx context.Context, path string, current, next 
 		}
 		created = cur.Meta.Created
 	}
+	// Checked before parsing too: parsing is slow on some input, and runs under the vault's write lock.
+	if len(next) > document.MaxSize {
+		return nil, documentError(fmt.Errorf("%w: the document is larger than %d bytes", document.ErrTooLarge, document.MaxSize))
+	}
 	d, err := document.Parse(path, next)
 	if err != nil {
 		return nil, errorf(CodeInvalid, "the content can't be used: %s", err)

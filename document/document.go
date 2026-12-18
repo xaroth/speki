@@ -123,7 +123,10 @@ func Parse(docPath string, raw []byte) (*Document, error) {
 	}
 
 	bodyLine := 1 + bytes.Count(raw[:bodyOff], []byte("\n"))
-	d.Headings, d.Links = parseMarkdown(d.Body, bodyLine, docPath)
+	d.Headings, d.Links, err = parseMarkdown(d.Body, bodyLine, docPath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errUnusable, err)
+	}
 	for _, r := range d.Meta.Related {
 		d.Links = append(d.Links, relatedLink(r, docPath))
 	}

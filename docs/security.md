@@ -217,6 +217,11 @@ is a GitHub task. GitHub's push protection applies to speki's commits, and speki
   logs and on the status page. Single files over 1 MiB are skipped.
 - Frontmatter size is checked before parsing, and YAML anchors and aliases are refused, which rules out
   "billion laughs" input.
+- The markdown parser is quadratic on some input, such as `[a](` repeated. Writes over 1 MiB are refused
+  before parsing. Parsing a body stops after 2 seconds, or at once for a paragraph with too many link
+  reference definitions for its length; the file is then indexed as broken and a write is refused. Real
+  documents up to 1 MiB parse in a fraction of that. Since the limit is a time, a file close to it can be
+  broken on a busy instance and parse on an idle one.
 - Vaults are cloned shallow, without LFS and submodules. Credentials go in a header, never in the URL, so
   they can't end up in an error message.
 - Commit messages and client names are cut to one line of printable characters, so they can't add

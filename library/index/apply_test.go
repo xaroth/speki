@@ -6,6 +6,7 @@ package index_test
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -24,6 +25,7 @@ func TestApply(t *testing.T) {
 		{Path: "ops/fleet-roles.md", Version: version("x"), Content: []byte("# Fleet roles\n\nNow about zeppelins.\n")},
 		{Path: "new.md", Version: version("y"), Content: []byte("# New\n\nFreshly written quokka notes.\n")},
 		{Path: "bad.md", Version: version("z"), Content: []byte("not utf-8 \xff")},
+		{Path: "complex.md", Version: version("w"), Content: []byte(strings.Repeat("[a](", 200<<10))},
 	})
 	if err != nil {
 		t.Fatalf("Apply: got error %v, want nil", err)
@@ -62,6 +64,13 @@ func TestApply(t *testing.T) {
 	}
 	if d.Status != index.StatusBroken || d.Version != version("z") {
 		t.Errorf("unusable file: got status %q version %q, want %q %q", d.Status, d.Version, index.StatusBroken, version("z"))
+	}
+	d, err = x.Document(t.Context(), "complex.md")
+	if err != nil {
+		t.Fatalf("Document: got error %v, want nil", err)
+	}
+	if d.Status != index.StatusBroken || d.Broken != "unusable document: the markdown is too complex to parse" {
+		t.Errorf("file too complex to parse: got status %q broken %q, want %q", d.Status, d.Broken, index.StatusBroken)
 	}
 }
 

@@ -19,8 +19,8 @@ import (
 // ErrNotFound means the index has no document at that path.
 var ErrNotFound = errors.New("no such document")
 
-// StatusBroken is the status of a document whose file can't be parsed (not UTF-8, or frontmatter over its
-// size limit). It's the index's own: frontmatter can't set it. A broken document has its current version
+// StatusBroken is the status of a document whose file can't be parsed (not UTF-8, frontmatter over its
+// size limit, or markdown too complex to parse). It's the index's own: frontmatter can't set it. A broken document has its current version
 // but no content, and search leaves it out.
 const StatusBroken document.Status = "broken"
 
