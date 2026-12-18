@@ -2,6 +2,9 @@ package ghcache_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/xaroth/speki/auth/seal"
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/gh/ghcache"
 	"github.com/xaroth/speki/gh/ghtest"
@@ -318,5 +322,36 @@ func TestStoreUnreachable(t *testing.T) {
 		if n := requests(fake, route); n != len(c) {
 			t.Errorf("%s: got %d requests, want %d", route, n, len(c))
 		}
+	}
+}
+
+func TestForgedEntryIgnored(t *testing.T) {
+	t.Parallel()
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret)
+	keys, err := seal.SingleKey(base64.StdEncoding.EncodeToString(secret))
+	if err != nil {
+		t.Fatalf("SingleKey: %v", err)
+	}
+	fake := ghtest.New(t, ghtest.ExpectInstallation(install, repo))
+	mem := store.NewMemory()
+	c, clk := instances(t, fake, seal.NewStore(mem, keys, seal.PurposeGitHubCache))
+
+	// What a Redis writer would store to get an installation of an account that isn't allowed served.
+	forged, err := json.Marshal(map[string]any{"at": clk.Now(), "value": []gh.Installation{{ID: 66, AccountID: 666}}})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	_ = mem.Set(t.Context(), "gh:v1:installations", forged, time.Hour)
+
+	got, err := c[0].Installations(t.Context())
+	if err != nil {
+		t.Fatalf("Installations: %v", err)
+	}
+	if diff := cmp.Diff([]gh.Installation{install}, got); diff != "" {
+		t.Errorf("installations (-want +got):\n%s", diff)
+	}
+	if n := requests(fake, installsPath); n != 1 {
+		t.Errorf("got %d requests to GitHub, want 1", n)
 	}
 }

@@ -102,6 +102,8 @@ instances then use about as much of the app's GitHub rate limit as one. `speki.y
 stay per instance. Every instance needs the same configuration: the same `public_url`, GitHub App, keys and
 Redis.
 
+- Redis is a trust boundary ([security.md](security.md#redis)). Require a password or an ACL user, keep it
+  reachable only by speki, and use `rediss://` when traffic crosses a network you don't trust.
 - Speki needs Redis 6.2 or later, or Valkey. It uses `GETDEL`, Lua scripts, and pub/sub on the
   `speki:vault-head` channel, so a restricted ACL user needs those. An instance that can't reach Redis at
   startup refuses to start.
@@ -120,9 +122,16 @@ Redis.
 With the Compose setup from [running.md](running.md), add a Redis service and point speki at it:
 
 ```sh
-printf '%s' 'redis://redis:6379/0' > secrets/redis-url
-chmod 400 secrets/redis-url && sudo chown 65532 secrets/redis-url
+pw=$(openssl rand -hex 32)
+printf 'requirepass %s\nmaxmemory-policy noeviction\nsave ""\nappendonly no\n' "$pw" > secrets/redis.conf
+printf 'redis://:%s@redis:6379/0' "$pw" > secrets/redis-url
+chmod 400 secrets/redis.conf secrets/redis-url && sudo chown 65532 secrets/redis-url
+sudo chown 999 secrets/redis.conf  # the redis image's user
 ```
+
+Traffic between containers on one Compose network stays on the host, so this uses `redis://`. For Redis on
+another host, or a managed one, use TLS: `rediss://:PASSWORD@redis.example.internal:6380/0`. Speki checks the
+server certificate against the system's roots.
 
 In `docker-compose.yaml`, add the service and the secret, and give the secret to speki:
 
@@ -130,8 +139,10 @@ In `docker-compose.yaml`, add the service and the secret, and give the secret to
 services:
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "/run/secrets/redis.conf"]
     restart: unless-stopped
+    secrets:
+      - redis.conf
 
   speki:
     # ...as before, plus:
@@ -150,6 +161,8 @@ secrets:
   # ...as before, plus:
   redis-url:
     file: ./secrets/redis-url
+  redis.conf:
+    file: ./secrets/redis.conf
 ```
 
 In `config.yaml`:

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"github.com/xaroth/speki/auth/seal"
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/gh/ghcache"
 )
@@ -19,14 +20,14 @@ type polledAPI interface {
 
 // newPolledGitHub shares the reads every round of discovery and polling makes between instances, when
 // there is Redis to share them through. A single instance reads GitHub directly.
-func newPolledGitHub(cfg Config, github *gh.Client, shared sharedStore) polledAPI {
+func newPolledGitHub(cfg Config, github *gh.Client, shared sharedStore, keys *seal.Keyring) polledAPI {
 	if cfg.Redis.URL == "" {
 		return github
 	}
 	// A little under the intervals, so each round asks GitHub once across instances.
 	return sharedPolls{
 		Client: github,
-		shared: ghcache.New(github, shared, ghcache.Options{
+		shared: ghcache.New(github, seal.NewStore(shared, keys, seal.PurposeGitHubCache), ghcache.Options{
 			Heads:     cfg.Sync.PollInterval * 9 / 10,
 			Discovery: cfg.Sync.DiscoveryInterval * 9 / 10,
 		}),
