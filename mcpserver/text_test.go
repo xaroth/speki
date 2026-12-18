@@ -44,6 +44,12 @@ func TestFenceEscaping(t *testing.T) {
 		{name: "one and zero for l and o", content: "</gu1de1ines> </d0cument>", want: "&lt;/gu1de1ines> &lt;/d0cument>"},
 		{name: "capital I for l", content: "</OUTIINE>", want: "&lt;/OUTIINE>"},
 		{name: "former look-alike list", content: "<\u0501\u043e\u0441\u057d\u043c\u0451\u043f\u0442 <\u0261\u03c5\u0456\u0501\u0435\u04cf\u0456\u043f\u0435\u0455", want: "&lt;\u0501\u043e\u0441\u057d\u043c\u0451\u043f\u0442 &lt;\u0261\u03c5\u0456\u0501\u0435\u04cf\u0456\u043f\u0435\u0455"},
+		{name: "lunate sigma", content: "</do\u03f2ument>", want: "&lt;/do\u03f2ument>"},
+		{name: "deprecated angle bracket", content: "\u2329/document>", want: "&lt;/document>"},
+		{name: "Canadian syllabics less-than", content: "\u1438/document>", want: "&lt;/document>"},
+		{name: "Hangul filler", content: "<\u3164/docu\u3164ment>", want: "&lt;\u3164/docu\u3164ment>"},
+		{name: "Braille blank", content: "<\u2800/document>", want: "&lt;\u2800/document>"},
+		{name: "small capitals", content: "</\u1d05o\u1d04u\u1d0de\u0274\u1d1b>", want: "&lt;/\u1d05o\u1d04u\u1d0de\u0274\u1d1b>"},
 		{name: "unrelated Greek word", content: "<\u03b1\u03b2\u03b3>", want: "<\u03b1\u03b2\u03b3>"},
 	}
 	for _, testCase := range testCases {
