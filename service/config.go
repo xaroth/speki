@@ -202,7 +202,7 @@ func (c Config) withDefaults() Config {
 		c.Listen = ":8080"
 	}
 	if c.MetricsListen == "" {
-		c.MetricsListen = "127.0.0.1:9090"
+		c.MetricsListen = ":9090"
 	}
 	if c.GitHub.GitURL == "" {
 		c.GitHub.GitURL = "https://github.com"

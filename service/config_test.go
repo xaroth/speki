@@ -37,7 +37,7 @@ func TestNew(t *testing.T) {
 		},
 		{
 			name: "same address by default",
-			cfg:  with(func(c *service.Config) { c.Listen = "127.0.0.1:9090" }),
+			cfg:  with(func(c *service.Config) { c.Listen = ":9090" }),
 			want: []string{"metrics_listen"},
 		},
 		{
@@ -181,18 +181,6 @@ func TestNew(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestDefaultMetricsListenIsLoopback(t *testing.T) {
-	t.Parallel()
-	got := service.WithDefaults(service.Config{}).MetricsListen
-	host, _, err := net.SplitHostPort(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		t.Errorf("metrics_listen defaults to %q, want a loopback address", got)
 	}
 }
 

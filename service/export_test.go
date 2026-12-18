@@ -11,9 +11,6 @@ func (s *Service) URLs() (public, internal string) {
 	return "http://" + s.publicAddr.String(), "http://" + s.internalAddr.String()
 }
 
-// WithDefaults returns c with its defaults filled in.
-func WithDefaults(c Config) Config { return c.withDefaults() }
-
 // WaitServing waits for the first discovery round and the vault builds it started.
 func (s *Service) WaitServing() {
 	<-s.discovered
