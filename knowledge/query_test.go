@@ -67,6 +67,7 @@ func TestQuery(t *testing.T) {
 		},
 		{name: "more than ten, none named", grant: manyGrant, req: knowledge.QueryRequest{SQL: "SELECT 1"}, code: knowledge.CodeInvalid},
 		{name: "syntax", req: knowledge.QueryRequest{SQL: "SELEC 1"}, code: knowledge.CodeInvalid},
+		{name: "parameter", req: knowledge.QueryRequest{SQL: "SELECT ?"}, code: knowledge.CodeInvalid},
 		{name: "write", req: knowledge.QueryRequest{SQL: "DELETE FROM documents"}, code: knowledge.CodeInvalid},
 		{name: "another vault", req: knowledge.QueryRequest{SQL: "SELECT 1", Vaults: []string{"ours/secret"}}, code: knowledge.CodeNotFound},
 		{name: "an attached index", req: knowledge.QueryRequest{SQL: "SELECT * FROM v2.documents"}, code: knowledge.CodeInvalid},
@@ -140,5 +141,39 @@ func TestOneQueryPerUser(t *testing.T) {
 	}
 	if _, err := f.base.Query(t.Context(), f.grant, knowledge.QueryRequest{SQL: "SELECT 1"}); err != nil {
 		t.Errorf("after the first query ended: got %v, want no error", err)
+	}
+}
+
+// A user whose queries ran past their budget waits, without holding up other users.
+func TestQueryBudgetPerUser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	knowledge.SetQueryBudget(f.base, time.Millisecond, 1e-6)
+	endless := knowledge.QueryRequest{SQL: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, err := f.base.Query(ctx, f.grant, endless)
+	wantCode(t, err, knowledge.CodeTimeout)
+
+	_, err = f.base.Query(t.Context(), f.grant, knowledge.QueryRequest{SQL: "SELECT 1"})
+	kerr := wantError(t, err, knowledge.CodeRateLimited)
+	if !strings.Contains(kerr.Message, "Wait") {
+		t.Errorf("got %q, want it to say how long to wait", kerr.Message)
+	}
+	other := access.NewGrant(access.User{ID: 8}, []vault.Vault{ours}, nil)
+	if _, err := f.base.Query(t.Context(), other, knowledge.QueryRequest{SQL: "SELECT 1"}); err != nil {
+		t.Errorf("another user's query: got %v, want no error", err)
+	}
+}
+
+// Waiting for a slot that others hold doesn't count against a user's query time.
+func TestQueryBusyNotCharged(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	knowledge.SetQueryBudget(f.base, time.Millisecond, 1e-6)
+	_, err := f.base.Query(t.Context(), f.grant, knowledge.QueryRequest{SQL: busySQL})
+	wantCode(t, err, knowledge.CodeUnavailable)
+	if _, err := f.base.Query(t.Context(), f.grant, knowledge.QueryRequest{SQL: "SELECT 1"}); err != nil {
+		t.Errorf("after a busy refusal: got %v, want no error", err)
 	}
 }

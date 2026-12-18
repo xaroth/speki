@@ -128,7 +128,9 @@ An agent with push access writing `.github/workflows/x.yml` would run code with 
 An allow-list authorizer is needed but not enough: it runs when a statement is prepared, not while it runs.
 So the sandbox has layers: physical isolation with only the user's files attached read-only, a connection
 used once and thrown away, `query_only` and SQLite's defensive mode, size and depth limits, a memory budget,
-a 3-second interrupt, an authorizer, and scrubbed errors. Extension loading isn't compiled into the binary.
+a 3-second interrupt, an authorizer, and scrubbed errors. Two queries run at once across all users, so each
+user has a budget of query time, and one user's slow queries can't hold the slots for long. Extension
+loading isn't compiled into the binary.
 See [query.md](query.md#the-sandbox).
 
 ## Tokens and keys

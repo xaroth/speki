@@ -53,7 +53,7 @@ type githubAPI interface {
 
 // querier runs agents' SQL.
 type querier interface {
-	Query(ctx context.Context, sources []index.Source, sql string) (index.Rows, error)
+	QueryTimed(ctx context.Context, sources []index.Source, sql string) (index.Rows, time.Duration, error)
 }
 
 // notifier tells other instances that a vault changed, so they sync before their next poll.
@@ -71,6 +71,7 @@ type Base struct {
 	now     func() time.Time
 	writes  keyedLock // one write at a time per vault
 	queries keyedLock // one query at a time per user
+	budget  *queryBudget
 	// lockWait caps the wait for a vault's write lock. A field so tests can shorten it.
 	lockWait time.Duration
 
@@ -93,6 +94,7 @@ func New(vaults Vaults, github githubAPI, sandbox querier, notices notifier, log
 		logger:    logger,
 		now:       time.Now,
 		lockWait:  writeLockWait,
+		budget:    newQueryBudget(),
 		after:     after,
 		stopAfter: stop,
 	}

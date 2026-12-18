@@ -457,23 +457,31 @@ func (n *fakeNotices) all() []string {
 // heldSQL is a query gatedSandbox holds until release closes.
 const heldSQL = "SELECT 'held'"
 
-// gatedSandbox is the real sandbox, except that it holds heldSQL, so a test can keep a query running.
+// busySQL is a query gatedSandbox refuses as busy, after waiting as if for a slot.
+const busySQL = "SELECT 'busy'"
+
+// gatedSandbox is the real sandbox, except that it holds heldSQL, so a test can keep a query running, and
+// refuses busySQL.
 type gatedSandbox struct {
 	*index.Sandbox
 	started chan struct{} // closed when the held query starts
 	release chan struct{}
 }
 
-func (s *gatedSandbox) Query(ctx context.Context, sources []index.Source, sql string) (index.Rows, error) {
-	if sql == heldSQL {
+func (s *gatedSandbox) QueryTimed(ctx context.Context, sources []index.Source, sql string) (index.Rows, time.Duration, error) {
+	switch sql {
+	case heldSQL:
 		close(s.started)
 		select {
 		case <-s.release:
 		case <-ctx.Done():
-			return index.Rows{}, ctx.Err()
+			return index.Rows{}, 0, ctx.Err()
 		}
+	case busySQL:
+		time.Sleep(20 * time.Millisecond)
+		return index.Rows{}, 0, fmt.Errorf("%w: 2 queries are running", index.ErrQueryBusy)
 	}
-	return s.Sandbox.Query(ctx, sources, sql)
+	return s.Sandbox.QueryTimed(ctx, sources, sql)
 }
 
 var (

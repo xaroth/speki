@@ -41,20 +41,24 @@ was left out. The text isn't fenced; each cell is put on one line and escaped in
 | Result size | one answer of 80 KiB, JSON-encoded: the header, the skipped-vaults line and each row as a line of text | the count line says truncated |
 | Time | 3 seconds, waiting for a slot included | `timeout` |
 | Queries per user | one at a time, per instance | the next waits, within its own 3 seconds |
+| Query time per user | 10 seconds holding a slot, then 10 seconds a minute, per instance | `rate_limited`, with the wait |
 | Queries in all | two at a time, per instance, across all users | waits up to 1 second, then `unavailable` |
 | Memory | a budget shared by all queries (`sqlite.query_memory_mib`) | `too_large` |
 | Vaults | 10 | `invalid` |
 
-The sandbox also stops reading at 1 MiB, which bounds memory. The two shared slots mean two slow queries hold
-up everyone else's for a few seconds. That's acceptable at a team's size, and few slots keep few queries
-sharing the memory budget.
+The sandbox also stops reading at 1 MiB, which bounds memory. Few shared slots keep few queries sharing the
+memory budget. The per-user time budget keeps them shared: a user looping queries that run the full 3
+seconds gets a sixth of one slot once their first 10 seconds are spent, so it takes about a dozen accounts
+doing so at once to hold up everyone else. Only the time a query holds a slot counts against it, not the
+time it waits for one or a refusal as busy.
 
 ## Errors
 
 | Code | When |
 |---|---|
-| `invalid` | An empty query; a statement that isn't `SELECT`, `WITH` or `VALUES` ("only SELECT statements are allowed"); bad SQL (SQLite's message, with internal names replaced by vault names and file paths removed); more than one statement; something the sandbox doesn't allow ("not allowed in queries: ..."); more than 10 vaults |
+| `invalid` | An empty query; a statement that isn't `SELECT`, `WITH` or `VALUES` ("only SELECT statements are allowed"); bad SQL (SQLite's message, with internal names replaced by vault names and file paths removed); more than one statement; something the sandbox doesn't allow ("not allowed in queries: ..."); bound parameters (`?`, `:name`, `@name`, `$name`); more than 10 vaults |
 | `timeout` | The query ran past 3 seconds, or the user's previous query was still running. Narrow it down, or use `search` |
+| `rate_limited` | The user's queries used up their query time. Says how long to wait |
 | `too_large` | The query needed more memory than queries may use, or built a value over a size limit. Select fewer or shorter values |
 | `unavailable` | Two queries were already running; speki is short of memory; a vault was removed or reopened; a named vault is building, failed or gone |
 | `not_found` | A named vault the user can't read |
