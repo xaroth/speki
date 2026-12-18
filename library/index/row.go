@@ -63,8 +63,13 @@ func brokenRow(c Change, err error) row {
 	}
 }
 
+// parseLimit is the markdown time limit when indexing, longer than a write's: a document marked broken
+// stays broken until its file changes, so being slow under load mustn't get it there. The caps in
+// document stop known slow input long before.
+const parseLimit = 10 * time.Second
+
 func parse(c Change) (row, error) {
-	d, err := document.Parse(c.Path, c.Content)
+	d, err := document.ParseWithin(c.Path, c.Content, parseLimit)
 	if err != nil {
 		return row{}, err
 	}

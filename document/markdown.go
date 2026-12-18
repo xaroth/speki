@@ -15,11 +15,12 @@ import (
 )
 
 // markdown parses GitHub-flavoured markdown plus wikilinks. It holds no state between parses and is safe
-// for concurrent use, so one is shared.
+// for concurrent use, so one is shared. goldmark is quadratic on some input, so its default inline parsers
+// are metered, emphasis is capped and link reference definitions are taken in windows; see budget.
 var markdown = goldmark.New(
 	goldmark.WithParser(parser.NewParser(
 		parser.WithBlockParsers(parser.DefaultBlockParsers()...),
-		parser.WithInlineParsers(parser.DefaultInlineParsers()...),
+		parser.WithInlineParsers(meteredInlineParsers()...),
 		parser.WithParagraphTransformers(paragraphTransformers()...),
 	)),
 	goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.Linkify),
@@ -31,34 +32,50 @@ var markdown = goldmark.New(
 	),
 )
 
-// parseBudget is how long parsing a body's markdown may take. goldmark's link parser is quadratic on
-// some inputs ("[a](" repeated), so a hostile file could otherwise hold a write lock or an index build
-// for minutes. Real documents up to MaxSize parse in well under a tenth of this.
-const parseBudget = 2 * time.Second
+// ParseLimit is how long Parse may spend on a body's markdown. The caps in budget stop every input known
+// to be slow well before it; the limit is a backstop for ones not known yet.
+const ParseLimit = 2 * time.Second
 
-// errTooComplex is returned for a body whose markdown can't be parsed within parseBudget.
+// errTooComplex is returned for a body over one of the caps in budget. It depends on the content only.
 var errTooComplex = errors.New("the markdown is too complex to parse")
+
+// errTooSlow is returned for a body that took longer than its time limit. It depends on the load too.
+var errTooSlow = errors.New("the markdown took too long to parse")
 
 // budgetKey holds the *budget of the parse in progress.
 var budgetKey = parser.NewContextKey()
 
-// parseMarkdown collects headings and links from body. bodyLine is the file line the body starts on.
-func parseMarkdown(body string, bodyLine int, docPath string) ([]Heading, []Link, error) {
-	return parseMarkdownWithin(body, bodyLine, docPath, parseBudget)
-}
+const (
+	// maxDelimiters is how many emphasis and strikethrough delimiters one block may have; goldmark pairs
+	// them in quadratic time. Past it they are plain text.
+	maxDelimiters = 1000
+	// meterPerByte and meterBase set the work the inline parsers may do, in bytes and lines scanned. Real
+	// documents stay under 1 per byte, short of a paragraph of thousands of lines with a bracket on each; at
+	// the limit a parse takes under a second.
+	meterPerByte = 320
+	meterBase    = 1 << 24
+)
 
-func parseMarkdownWithin(body string, bodyLine int, docPath string, limit time.Duration) ([]Heading, []Link, error) {
+// parseMarkdown collects headings and links from body. bodyLine is the file line the body starts on.
+func parseMarkdown(body string, bodyLine int, docPath string, limit time.Duration) ([]Heading, []Link, error) {
 	src := []byte(body)
-	b := &budget{deadline: time.Now().Add(limit)}
+	b := &budget{
+		deadline: time.Now().Add(limit),
+		work:     meterBase + meterPerByte*len(src),
+	}
 	pc := parser.NewContext()
 	pc.Set(budgetKey, b)
 	root := markdown.Parser().Parse(text.NewReader(src), parser.WithContext(pc))
-	if b.spent {
+	switch {
+	case b.tooComplex:
 		return nil, nil, errTooComplex
+	case b.timedOut || time.Now().After(b.deadline):
+		return nil, nil, errTooSlow
 	}
 
 	var headings []Heading
 	var links []Link
+	lineOff, line := 0, bodyLine
 	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -68,10 +85,17 @@ func parseMarkdownWithin(body string, bodyLine int, docPath string, limit time.D
 			if n.Lines().Len() == 0 {
 				return ast.WalkSkipChildren, nil // an empty heading has nothing to show or find
 			}
+			// Headings come in source order, so lines are counted on from the previous one.
+			start := n.Lines().At(0).Start
+			if start < lineOff {
+				lineOff, line = 0, bodyLine
+			}
+			line += bytes.Count(src[lineOff:start], []byte("\n"))
+			lineOff = start
 			headings = append(headings, Heading{
 				Level: n.Level,
 				Text:  inlineText(n, src),
-				Line:  bodyLine + bytes.Count(src[:n.Lines().At(0).Start], []byte("\n")),
+				Line:  line,
 			})
 		case *ast.Link:
 			links = append(links, markdownLink(string(n.Destination), inlineText(n, src), docPath))
@@ -90,72 +114,40 @@ func parseMarkdownWithin(body string, bodyLine int, docPath string, limit time.D
 	return headings, links, nil
 }
 
-// maxRefWork bounds, for one paragraph, the lines that could hold a link reference definition times all
-// lines: goldmark extracts definitions in time proportional to that, about 25 ms at this limit.
-const maxRefWork = 1 << 22
-
-// paragraphTransformers is goldmark's default, with the link reference transformer bounded.
-func paragraphTransformers() []util.PrioritizedValue {
-	out := parser.DefaultParagraphTransformers()
-	for i, t := range out {
-		if t.Value == parser.LinkReferenceParagraphTransformer {
-			out[i].Value = boundedRefs{parser.LinkReferenceParagraphTransformer}
-		}
-	}
-	return out
-}
-
-// boundedRefs runs the link reference transformer only within the budget and on paragraphs within
-// maxRefWork. Otherwise it spends the budget, so the parse fails instead of stalling.
-type boundedRefs struct{ parser.ParagraphTransformer }
-
-func (t boundedRefs) Transform(node *ast.Paragraph, reader text.Reader, pc parser.Context) {
-	b, _ := pc.Get(budgetKey).(*budget)
-	if b != nil {
-		if b.spent || time.Now().After(b.deadline) || refCandidates(node, reader.Source())*node.Lines().Len() > maxRefWork {
-			b.spent = true
-			return
-		}
-	}
-	t.ParagraphTransformer.Transform(node, reader, pc)
-}
-
-// refCandidates counts the lines of node holding "]:". A definition's label must end in "]:" on one line.
-func refCandidates(node *ast.Paragraph, src []byte) int {
-	n := 0
-	lines := node.Lines()
-	for i := range lines.Len() {
-		seg := lines.At(i)
-		if bytes.Contains(seg.Value(src), []byte("]:")) {
-			n++
-		}
-	}
-	return n
-}
-
-// budget tracks the time a parse may still take.
+// budget is what a parse may still spend. Once tooComplex or timedOut is set, budgetGate turns inline
+// parsing off, so the rest of the parse is linear and the result is thrown away.
 type budget struct {
-	deadline time.Time
-	calls    int
-	spent    bool
+	deadline   time.Time
+	calls      int
+	work       int // bytes the metered inline parsers may still scan
+	block      ast.Node
+	delimiters int // in block
+	tooComplex bool
+	timedOut   bool
 }
 
-// exceeded reports whether the deadline has passed. The clock is read every 64 calls; between two reads
-// the inline parsers run at most 64 times, each bounded by the size of its paragraph.
-func (b *budget) exceeded() bool {
-	if b.spent {
-		return true
-	}
+func (b *budget) stopped() bool { return b.tooComplex || b.timedOut }
+
+// check reports whether the parse has stopped. The clock is read every 64 calls; between two reads the
+// inline parsers run at most 64 times, each bounded by the meter.
+func (b *budget) check() bool {
 	b.calls++
-	if b.calls%64 == 0 && time.Now().After(b.deadline) {
-		b.spent = true
+	if !b.stopped() && b.calls%64 == 0 && time.Now().After(b.deadline) {
+		b.timedOut = true
 	}
-	return b.spent
+	return b.stopped()
 }
 
-// budgetGate runs before every other inline parser. Within budget it declines, so the others run as
-// usual. Once the budget is spent it takes each trigger character as plain text, which turns the rest of
-// the parse linear. The result is thrown away then, so what it builds doesn't matter.
+func (b *budget) spend(n int) {
+	b.work -= n
+	if b.work < 0 {
+		b.tooComplex = true
+	}
+}
+
+// budgetGate runs before every other inline parser. Normally it declines, so the others run as usual. It
+// takes over in two cases: delimiters past maxDelimiters in a block become plain text, and once the parse
+// has stopped, the rest of each line is plain text.
 type budgetGate struct{}
 
 // budgetTriggers is every character an inline parser can trigger on: goldmark dispatches on ASCII
@@ -172,14 +164,162 @@ var budgetTriggers = func() []byte {
 
 func (budgetGate) Trigger() []byte { return budgetTriggers }
 
-func (budgetGate) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
+func (budgetGate) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
 	b, _ := pc.Get(budgetKey).(*budget)
-	if b == nil || !b.exceeded() {
+	if b == nil {
 		return nil
 	}
-	_, seg := block.Position()
-	block.Advance(1)
-	return ast.NewTextSegment(text.NewSegment(seg.Start, seg.Start+1))
+	line, seg := block.PeekLine()
+	if b.check() {
+		return plainText(block, line, seg, len(bytes.TrimRight(line, "\r\n")))
+	}
+	if c := line[0]; c != '*' && c != '_' && c != '~' {
+		return nil
+	}
+	if parent != b.block {
+		b.block, b.delimiters = parent, 0
+	}
+	b.delimiters++
+	if b.delimiters <= maxDelimiters {
+		return nil
+	}
+	// Up to the next character another parser than emphasis, strikethrough or linkify may want.
+	end := bytes.IndexAny(line[1:], "[]!`<\\\r\n")
+	if end < 0 {
+		end = len(line) - 1
+	}
+	return plainText(block, line, seg, end+1)
+}
+
+// plainText takes the first n bytes of line, at least one, as text.
+func plainText(block text.Reader, line []byte, seg text.Segment, n int) ast.Node {
+	n = max(n, 1)
+	if n > len(line) {
+		n = len(line)
+	}
+	block.Advance(n)
+	return ast.NewTextSegment(text.NewSegment(seg.Start, seg.Start+n))
+}
+
+// meteredInlineParsers is goldmark's default inline parsers, metered.
+func meteredInlineParsers() []util.PrioritizedValue {
+	out := parser.DefaultInlineParsers()
+	for i, p := range out {
+		out[i].Value = metered{p.Value.(parser.InlineParser)}
+	}
+	return out
+}
+
+// metered charges an inline parser's scanning to the budget. The link parser rescans the rest of a
+// paragraph from every bracket on some input, which is where most quadratic cases are.
+type metered struct{ parser.InlineParser }
+
+func (m metered) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	b, _ := pc.Get(budgetKey).(*budget)
+	if b == nil {
+		return m.InlineParser.Parse(parent, block, pc)
+	}
+	if b.stopped() {
+		return nil
+	}
+	lines := parent.Lines()
+	size := 0
+	if n := lines.Len(); n > 0 {
+		size = lines.At(n-1).Stop - lines.At(0).Start
+	}
+	return m.InlineParser.Parse(parent, meterReader{Reader: block, b: b, lines: lines.Len(), size: size}, pc)
+}
+
+func (m metered) CloseBlock(parent ast.Node, block text.Reader, pc parser.Context) {
+	if cb, ok := m.InlineParser.(parser.CloseBlocker); ok {
+		cb.CloseBlock(parent, block, pc)
+	}
+}
+
+// meterReader charges what a call on a block reader costs: bytes advanced, the lines Value walks back from
+// the end of the block, a
+// closure search that fails runs to the end of the block, and a "<" destination is scanned to the end of
+// the line even when it isn't closed.
+type meterReader struct {
+	text.Reader
+	b           *budget
+	lines, size int
+}
+
+func (r meterReader) Advance(n int) {
+	r.b.spend(n)
+	r.Reader.Advance(n)
+}
+
+func (r meterReader) Value(seg text.Segment) []byte {
+	line, _ := r.Position()
+	r.b.spend((r.lines-line)/2 + seg.Len()) // a line step costs about half a scanned byte
+	return r.Reader.Value(seg)
+}
+
+func (r meterReader) PeekLine() ([]byte, text.Segment) {
+	line, seg := r.Reader.PeekLine()
+	if len(line) > 0 && line[0] == '<' {
+		r.b.spend(len(line))
+	}
+	return line, seg
+}
+
+func (r meterReader) FindClosure(opener, closer byte, options text.FindClosureOptions) (*text.Segments, bool) {
+	segs, found := r.Reader.FindClosure(opener, closer, options)
+	if !found {
+		r.b.spend(r.size)
+	} else if n := segs.Len(); n > 0 {
+		r.b.spend(segs.At(n-1).Stop - segs.At(0).Start)
+	}
+	return segs, found
+}
+
+// paragraphTransformers is goldmark's default, with the link reference transformer windowed.
+func paragraphTransformers() []util.PrioritizedValue {
+	out := parser.DefaultParagraphTransformers()
+	for i, t := range out {
+		if t.Value == parser.LinkReferenceParagraphTransformer {
+			out[i].Value = boundedRefs{parser.LinkReferenceParagraphTransformer}
+		}
+	}
+	return out
+}
+
+// boundedRefs runs the link reference transformer on at most refWindow lines at a time. goldmark takes
+// time proportional to the definitions it finds times the paragraph's lines; in windows that is linear.
+// A definition split across two windows is cut at the boundary, which takes a paragraph of over refWindow
+// lines that starts with definitions.
+type boundedRefs struct{ parser.ParagraphTransformer }
+
+const refWindow = 1024
+
+func (t boundedRefs) Transform(node *ast.Paragraph, reader text.Reader, pc parser.Context) {
+	all := node.Lines()
+	if all.Len() <= refWindow {
+		t.ParagraphTransformer.Transform(node, reader, pc)
+		return
+	}
+	parent := node.Parent()
+	for i := 0; i < all.Len(); i += refWindow {
+		window := ast.NewParagraph()
+		lines := text.NewSegments()
+		lines.AppendAll(all.Sliced(i, min(i+refWindow, all.Len())))
+		window.SetLines(lines)
+		window.SetBlankPreviousLines(i == 0 && node.HasBlankPreviousLines())
+		parent.InsertBefore(parent, node, window)
+		t.ParagraphTransformer.Transform(window, reader, pc)
+		if window.Parent() == nil {
+			continue // all definitions
+		}
+		rest := text.NewSegments()
+		rest.AppendAll(window.Lines().Sliced(0, window.Lines().Len()))
+		rest.AppendAll(all.Sliced(min(i+refWindow, all.Len()), all.Len()))
+		parent.RemoveChild(parent, window)
+		node.SetLines(rest)
+		return
+	}
+	parent.RemoveChild(parent, node)
 }
 
 func inlineText(n ast.Node, src []byte) string {

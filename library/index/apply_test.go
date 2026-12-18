@@ -25,7 +25,7 @@ func TestApply(t *testing.T) {
 		{Path: "ops/fleet-roles.md", Version: version("x"), Content: []byte("# Fleet roles\n\nNow about zeppelins.\n")},
 		{Path: "new.md", Version: version("y"), Content: []byte("# New\n\nFreshly written quokka notes.\n")},
 		{Path: "bad.md", Version: version("z"), Content: []byte("not utf-8 \xff")},
-		{Path: "complex.md", Version: version("w"), Content: []byte(strings.Repeat("[a](", 200<<10))},
+		{Path: "complex.md", Version: version("w"), Content: []byte(strings.Repeat("[a](", 32<<10))},
 	})
 	if err != nil {
 		t.Fatalf("Apply: got error %v, want nil", err)

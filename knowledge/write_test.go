@@ -301,7 +301,7 @@ func TestChangeRejects(t *testing.T) {
 		{name: "content too large", req: write("new.md", "# A\n"+strings.Repeat("x", 1<<20)), code: knowledge.CodeTooLarge},
 		// Refused before parsing: parsing this would take minutes.
 		{name: "content too large and slow to parse", req: write("new.md", strings.Repeat("[a](", 1<<19)), code: knowledge.CodeTooLarge},
-		{name: "content too complex to parse", req: write("new.md", "# A\n"+strings.Repeat("[a](", 200<<10)), code: knowledge.CodeInvalid, wantMessage: "too complex"},
+		{name: "content too complex to parse", req: write("new.md", "# A\n"+strings.Repeat("[a](", 4<<10)), code: knowledge.CodeInvalid, wantMessage: "too complex"},
 		{name: "replace a stale version", req: knowledge.WriteRequest{Vault: "ours/kb", Path: "README.md", Version: "0000", Content: "# Stale\n"}, code: knowledge.CodeConflict, wantVersion: blobID(readme)},
 		{name: "replace a missing document", req: knowledge.WriteRequest{Vault: "ours/kb", Path: "gone.md", Version: "0000", Content: "# Gone\n"}, code: knowledge.CodeNotFound},
 

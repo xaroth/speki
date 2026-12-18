@@ -96,10 +96,16 @@ var ErrTooLarge = errors.New("too large")
 // ErrUnstable is returned by Touch when the frontmatter's comments can't be kept in place.
 var ErrUnstable = errors.New("frontmatter comments can't be kept in place")
 
-// Parse reads a document. It fails only when the file can't be used at all: it isn't UTF-8, or its
-// frontmatter block is too large. Every other problem ends up in Warnings. The error text reaches agents
-// as a broken document's reason and is listed in docs/tools/overview.md, so keep it stable.
+// Parse reads a document. It fails only when the file can't be used at all: it isn't UTF-8, its
+// frontmatter block is too large, or its markdown is too complex or takes longer than ParseLimit to
+// parse. Every other problem ends up in Warnings. The error text reaches agents as a broken document's
+// reason and is listed in docs/tools/overview.md, so keep it stable.
 func Parse(docPath string, raw []byte) (*Document, error) {
+	return ParseWithin(docPath, raw, ParseLimit)
+}
+
+// ParseWithin is Parse with another time limit for the markdown.
+func ParseWithin(docPath string, raw []byte, limit time.Duration) (*Document, error) {
 	if !utf8.Valid(raw) {
 		return nil, fmt.Errorf("%w: not UTF-8", errUnusable)
 	}
@@ -123,7 +129,7 @@ func Parse(docPath string, raw []byte) (*Document, error) {
 	}
 
 	bodyLine := 1 + bytes.Count(raw[:bodyOff], []byte("\n"))
-	d.Headings, d.Links, err = parseMarkdown(d.Body, bodyLine, docPath)
+	d.Headings, d.Links, err = parseMarkdown(d.Body, bodyLine, docPath, limit)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errUnusable, err)
 	}

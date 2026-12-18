@@ -218,10 +218,16 @@ is a GitHub task. GitHub's push protection applies to speki's commits, and speki
 - Frontmatter size is checked before parsing, and YAML anchors and aliases are refused, which rules out
   "billion laughs" input.
 - The markdown parser is quadratic on some input, such as `[a](` repeated. Writes over 1 MiB are refused
-  before parsing. Parsing a body stops after 2 seconds, or at once for a paragraph with too many link
-  reference definitions for its length; the file is then indexed as broken and a write is refused. Real
-  documents up to 1 MiB parse in a fraction of that. Since the limit is a time, a file close to it can be
-  broken on a busy instance and parse on an idle one.
+  before parsing. Parsing is bounded by limits that depend on the content only, so every instance agrees:
+  - The bytes and lines the inline parsers scan are metered. Past 320 per byte of the body (about a
+    second of parsing), the file is too complex: it's indexed as broken and a write is refused. Real
+    documents stay under 1 per byte.
+  - Past 1,000 emphasis or strikethrough delimiters in one block, the rest are plain text.
+  - Link reference definitions are taken in windows of 1,024 lines.
+
+  A time limit backs these up for input they don't cover yet: 2 seconds for a write, 10 seconds when
+  indexing. Hitting it while indexing marks the file broken until it changes, so the indexing limit is far
+  above the half second a 1 MiB document can take within the limits above.
 - Vaults are cloned shallow, without LFS and submodules. Credentials go in a header, never in the URL, so
   they can't end up in an error message.
 - Commit messages and client names are cut to one line of printable characters, so they can't add

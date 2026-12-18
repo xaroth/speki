@@ -254,6 +254,8 @@ client may match on it:
 |---|---|
 | `unusable document: not UTF-8` | The file isn't valid UTF-8 |
 | `unusable document: frontmatter is larger than 65536 bytes` | The frontmatter block is over 64 KiB |
+| `unusable document: the markdown is too complex to parse` | The markdown is over one of the parser's limits ([security.md](../security.md#hostile-input-to-the-indexer)) |
+| `unusable document: the markdown took too long to parse` | Parsing the markdown took longer than 10 seconds |
 
 ## Logs and metrics
 
