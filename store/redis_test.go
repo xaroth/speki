@@ -172,8 +172,11 @@ func TestSubscribeStopsWhenRedisStalls(t *testing.T) {
 	swallowed := make(chan struct{}, 10)
 	r := newRedis(t, stallingProxy(t, mr.Addr(), swallowed))
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- r.Subscribe(ctx, func(int64, string) {}) }()
+	done := make(chan struct{})
+	go func() {
+		_ = r.Subscribe(ctx, func(int64, string) {}) // fails with the cancelled confirmation
+		close(done)
+	}()
 	<-swallowed // Subscribe now waits for a confirmation that won't come
 	cancel()
 	select {
