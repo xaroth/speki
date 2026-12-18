@@ -34,6 +34,10 @@ type Config struct {
 	APIURL string
 	// Logger gets a warning when a rate limit budget runs low. Nil means none.
 	Logger *slog.Logger
+	// Transport sends the requests. Nil means http.DefaultTransport. Tests give each fake its own, since
+	// closing an httptest server closes the idle connections of http.DefaultTransport, which breaks
+	// requests other tests have in flight.
+	Transport http.RoundTripper
 }
 
 // Client talks to GitHub as the app and as its installations.
@@ -77,7 +81,11 @@ func New(cfg Config) (*Client, error) {
 	m := newMetrics(logger)
 
 	// A span per GitHub request when tracing is on, without sending speki's trace context to GitHub.
-	base := otelhttp.NewTransport(http.DefaultTransport, otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator()))
+	transport := cfg.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	base := otelhttp.NewTransport(transport, otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator()))
 	appAuth, err := ghinstallation.NewAppsTransport(m.observeApp(base), cfg.AppID, cfg.PrivateKey)
 	if err != nil {
 		return nil, fmt.Errorf("github app key: %w", err)

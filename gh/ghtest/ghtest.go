@@ -115,7 +115,7 @@ func New(tb testing.TB, opts ...Option) *Fake {
 	tb.Cleanup(srv.Close)
 	f.URL = srv.URL
 	f.OAuth = gh.OAuthConfig{ClientID: "Iv1.fake", ClientSecret: "fake-secret", URL: srv.URL}
-	f.Client, err = gh.New(gh.Config{AppID: f.AppID, PrivateKey: key, APIURL: srv.URL})
+	f.Client, err = gh.New(gh.Config{AppID: f.AppID, PrivateKey: key, APIURL: srv.URL, Transport: srv.Client().Transport})
 	if err != nil {
 		tb.Fatalf("fake GitHub client: %v", err)
 	}
