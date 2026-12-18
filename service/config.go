@@ -355,7 +355,8 @@ func checkPublicURL(raw string) error {
 // checkGitHubURL requires https, except on a loopback host, so tokens and the client secret never cross
 // the network in the clear. localPath also accepts an absolute local path, which never leaves the machine.
 func checkGitHubURL(key, raw string, localPath bool) error {
-	if localPath && filepath.IsAbs(raw) {
+	// "//host/..." is absolute to filepath but a network path to git.
+	if localPath && filepath.IsAbs(raw) && !strings.HasPrefix(raw, "//") {
 		return nil
 	}
 	u, err := url.Parse(raw)
@@ -375,7 +376,7 @@ func secureScheme(u *url.URL) bool {
 		return true
 	case "http":
 		host := u.Hostname()
-		if host == "localhost" {
+		if strings.EqualFold(host, "localhost") {
 			return true
 		}
 		ip := net.ParseIP(host)
