@@ -147,6 +147,12 @@ See [access.md](access.md#tokens).
 - TLS terminates in front of speki. Metrics and the status page are on a separate internal port that the
   public server never answers for.
 - Requests to `/mcp` are rate limited per user (10 a second, bursts of 30), by each instance on its own.
+- The sign-in endpoints (`/oauth/...`) aren't rate limited by speki. Behind the TLS proxy every request
+  comes from the proxy's address, and speki doesn't trust `X-Forwarded-*`, so a per-address limit in speki
+  would be one bucket for everyone: a single flooder could stop all sign-ins and token refreshes. They hold
+  no state and cost little: registration seals a value, the rest are bounded by the flow's own checks.
+  Per-client limits belong at the proxy, which sees the client's address
+  ([operating.md](operating.md#endpoints)).
 
 ## Stale data
 

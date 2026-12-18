@@ -28,6 +28,23 @@ from `public_url`, never from `Host` or `X-Forwarded-*` headers. The proxy's ups
 least 75 seconds: a request may take 50, and a change may spend longer looking for a commit whose answer was
 lost.
 
+Speki limits `/mcp` per user, but doesn't rate limit by client address: it sees only the proxy's address and
+doesn't trust `X-Forwarded-*`. To limit per client, do it at the proxy, on `/oauth/` (sign-in takes about
+five requests, a token refresh one, about hourly per client). Keep the limit loose: users behind one NAT share
+an address. With nginx:
+
+```nginx
+# http block
+limit_req_zone $binary_remote_addr zone=speki_oauth:10m rate=5r/s;
+
+# server block
+location /oauth/ {
+    limit_req zone=speki_oauth burst=50 nodelay;
+    limit_req_status 429;
+    proxy_pass http://speki:8080;
+}
+```
+
 ## Starting
 
 1. Speki checks the configuration and refuses to start with every problem listed at once.
