@@ -202,6 +202,7 @@ func (h *fakeMetadataHost) RoundTrip(r *http.Request) (*http.Response, error) {
 // document serves a client metadata document for clientID.
 func document(clientID string, redirectURIs ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"client_id": clientID, "client_name": "Claude", "redirect_uris": redirectURIs})
 	}
 }
@@ -278,7 +279,7 @@ func newEnv(tb testing.TB, opts ...option) *env {
 	s := setup{cfg: oauth.Config{
 		Issuer:              issuer,
 		ServerName:          "speki",
-		ClientMetadataHosts: []string{"claude.ai"},
+		ClientMetadataHosts: []string{"claude.ai/oauth/"},
 		GitHub:              gh.OAuthConfig{ClientID: "Iv1", URL: "https://github.example"},
 	}}
 	for _, o := range opts {

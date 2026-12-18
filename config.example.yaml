@@ -27,8 +27,9 @@ auth:
   keys_file: /run/secrets/speki-keys.yaml
   # Or a single key, base64 of at least 32 random bytes. Rotating it means moving to keys_file first.
   # key_file: /run/secrets/speki-key
-  # Hosts whose client metadata documents are accepted (web clients like claude.ai).
-  # client_metadata_hosts: [claude.ai]
+  # Where client metadata documents are accepted from (web clients like claude.ai): a host, optionally
+  # followed by a path prefix. A bare host trusts every path on it.
+  # client_metadata_hosts: [claude.ai/oauth/]
   # Make users sign in again this many days after signing in. Unset or 0: no limit.
   # sign_in_days: 90
 

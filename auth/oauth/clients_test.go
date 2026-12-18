@@ -2,6 +2,7 @@ package oauth_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
@@ -73,7 +74,7 @@ func TestKnownMetadataDocument(t *testing.T) {
 		}()
 		takeSlots := func() {
 			for i := range 4 {
-				u := fmt.Sprintf("https://claude.ai/hang-%d.json", i)
+				u := fmt.Sprintf("https://claude.ai/oauth/hang-%d.json", i)
 				e.docs.serve(u, func(http.ResponseWriter, *http.Request) { <-hang })
 				wg.Go(func() { e.do(t, authorizeURL(u, claudeCallback, nil), nil) })
 			}
@@ -89,7 +90,7 @@ func TestKnownMetadataDocument(t *testing.T) {
 			wantFetches int // of the known document
 		}{
 			{name: "first sign-in", wantStatus: http.StatusOK, wantFetches: 1},
-			{name: "unknown document while every slot is taken", before: takeSlots, clientID: "https://claude.ai/new.json",
+			{name: "unknown document while every slot is taken", before: takeSlots, clientID: "https://claude.ai/oauth/new.json",
 				wantStatus: http.StatusBadRequest, wantWait: 2 * time.Second, wantFetches: 1},
 			{name: "expired, refetched in the background on a slot of its own", sleep: 10 * time.Minute, wantStatus: http.StatusOK, wantFetches: 2},
 			{name: "refetched", wantStatus: http.StatusOK, wantFetches: 2},
@@ -135,7 +136,7 @@ func TestMetadataFetchesAreShared(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		e := newEnv(t)
-		const doc = "https://claude.ai/shared.json"
+		const doc = "https://claude.ai/oauth/shared.json"
 		release := make(chan struct{})
 		serve := document(doc, claudeCallback)
 		e.docs.serve(doc, func(w http.ResponseWriter, r *http.Request) {
@@ -165,4 +166,79 @@ func TestMetadataFetchesAreShared(t *testing.T) {
 			t.Errorf("got %d fetches, want 1", n)
 		}
 	})
+}
+
+// Metadata documents are only fetched from under an allowed host and path, and only used when served as
+// JSON.
+func TestMetadataDocumentLocation(t *testing.T) {
+	t.Parallel()
+	const localhostCallback = "http://localhost/callback"
+	testCases := []struct {
+		name        string
+		hosts       []string // the default when nil
+		clientID    string
+		contentType string // application/json when empty, none when "-"
+		redirects   []string
+		redirectURI string
+		wantStatus  int
+		wantFetches int
+	}{
+		{name: "under the default prefix", clientID: claudeClient, wantStatus: http.StatusOK, wantFetches: 1},
+		{name: "outside the prefix", clientID: "https://claude.ai/other.json", wantStatus: http.StatusBadRequest},
+		{name: "prefix matches whole segments only", clientID: "https://claude.ai/oauthx/client.json", wantStatus: http.StatusBadRequest},
+		{name: "dot segments", clientID: "https://claude.ai/oauth/../other.json", wantStatus: http.StatusBadRequest},
+		{name: "encoded dot segments", clientID: "https://claude.ai/oauth/%2e%2e/other.json", wantStatus: http.StatusBadRequest},
+		{name: "backslash", clientID: "https://claude.ai/oauth/..%5Cother.json", wantStatus: http.StatusBadRequest},
+		{name: "another port", clientID: "https://claude.ai:8443/oauth/client.json", wantStatus: http.StatusBadRequest},
+		{name: "whole host allowed", hosts: []string{"claude.ai"}, clientID: "https://claude.ai/other.json", wantStatus: http.StatusOK, wantFetches: 1},
+		{name: "one document allowed", hosts: []string{"claude.ai/oauth/client.json"}, clientID: claudeClient, wantStatus: http.StatusOK, wantFetches: 1},
+		{name: "JSON with a charset", clientID: claudeClient, contentType: "application/json; charset=utf-8", wantStatus: http.StatusOK, wantFetches: 1},
+		{name: "served as HTML", clientID: claudeClient, contentType: "text/html", wantStatus: http.StatusBadRequest, wantFetches: 1},
+		{name: "no content type", clientID: claudeClient, contentType: "-", wantStatus: http.StatusBadRequest, wantFetches: 1},
+		{
+			name:     "localhost on any port, as Claude Code's document lists it",
+			clientID: claudeClient, redirects: []string{localhostCallback, "http://127.0.0.1/callback"},
+			redirectURI: "http://localhost:54321/callback", wantStatus: http.StatusOK, wantFetches: 1,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			var opts []option
+			if testCase.hosts != nil {
+				opts = append(opts, withMetadataHosts(testCase.hosts...))
+			}
+			e := newEnv(t, opts...)
+			redirects := testCase.redirects
+			if redirects == nil {
+				redirects = []string{claudeCallback}
+			}
+			serve := document(testCase.clientID, redirects...)
+			e.docs.serve(testCase.clientID, func(w http.ResponseWriter, r *http.Request) {
+				switch testCase.contentType {
+				case "":
+				case "-":
+					w.Header()["Content-Type"] = nil // no sniffing either
+					_ = json.NewEncoder(w).Encode(map[string]any{"client_id": testCase.clientID, "redirect_uris": redirects})
+					return
+				default:
+					w.Header().Set("Content-Type", testCase.contentType)
+					_ = json.NewEncoder(w).Encode(map[string]any{"client_id": testCase.clientID, "redirect_uris": redirects})
+					return
+				}
+				serve(w, r)
+			})
+			redirectURI := testCase.redirectURI
+			if redirectURI == "" {
+				redirectURI = redirects[0]
+			}
+			rec := e.do(t, authorizeURL(testCase.clientID, redirectURI, nil), nil)
+			if rec.Code != testCase.wantStatus {
+				t.Errorf("got status %d, want %d: %s", rec.Code, testCase.wantStatus, rec.Body)
+			}
+			if got := e.docs.count(testCase.clientID); got != testCase.wantFetches {
+				t.Errorf("got %d fetches, want %d", got, testCase.wantFetches)
+			}
+		})
+	}
 }

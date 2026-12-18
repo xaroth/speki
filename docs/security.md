@@ -33,11 +33,15 @@ a user's approval, so without care a malicious client could get a code for the u
 noticing. The MCP spec calls this the confused-deputy problem.
 
 - Speki shows its own consent page on every sign-in, with CSRF protection and `frame-ancestors 'none'`.
-- Who is asking is shown in a way the client can't fake. Web clients must use a client metadata document on
-  an allow-listed host, and the page names that host. Clients that register themselves may only redirect
-  to loopback addresses, so the code can only go back to the user's own machine, and the page labels them
-  as a local program with an unverified name. Without this, an attacker registers a client called "Claude
-  Code" with their own redirect URI, mails the victim the link, and receives a read-write code.
+- Who is asking is shown in a way the client can't fake. Web clients must use a client metadata document
+  under an allow-listed host and path prefix, served as JSON, and the page names that host. Clients that
+  register themselves may only redirect to loopback addresses (`127.0.0.1`, `[::1]` or `localhost`), so the
+  code can only go back to the user's own machine, and the page labels them as a local program with an
+  unverified name. Without this, an attacker registers a client called "Claude Code" with their own redirect
+  URI, mails the victim the link, and receives a read-write code.
+- `localhost` redirects are accepted although RFC 8252 advises clients against them, since a resolver or
+  hosts file could point the name elsewhere: many MCP clients register them, and the RFC doesn't ask servers
+  to refuse them.
 - Redirect URIs must match exactly (loopback: any port). A bad one gets an error page, never a redirect.
 - PKCE S256 is required from clients, and speki uses PKCE with GitHub too.
 - The state sent to GitHub is created after consent and bound to a `__Host-` cookie. Otherwise an attacker
