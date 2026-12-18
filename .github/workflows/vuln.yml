@@ -20,9 +20,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      # go install verifies Task against the Go checksum database; setup-task downloads it unverified.
+      - run: go install github.com/go-task/task/v3/cmd/task@v3.55.0
       - run: task vuln
 
   # The source scan above uses today's Go and dependencies; this checks what users actually run.
@@ -36,7 +35,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      # go install verifies Task against the Go checksum database; setup-task downloads it unverified.
+      - run: go install github.com/go-task/task/v3/cmd/task@v3.55.0
       - run: task vuln:image
