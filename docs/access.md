@@ -43,10 +43,11 @@ token passthrough.
 Who a client is decides who gets the code at the end, so speki is strict about it.
 
 Web clients identify with a client metadata document: their client ID is an `https://` URL serving a JSON
-description of the client. Speki accepts these only from hosts listed in `auth.client_metadata_hosts`
-(`claude.ai` by default), and the consent page names the client by that host, which the client can't fake.
-The document's redirect URIs must be on the same host or on the user's own machine. Claude Code and the
-Claude apps both use claude.ai's documents.
+description of the client. Speki accepts these only under the hosts and path prefixes listed in
+`auth.client_metadata_hosts` (`claude.ai/oauth/` by default), served as `application/json`, and the consent
+page names the client by that host, which the client can't fake. The path prefix keeps other pages on the
+host, such as user content, from posing as a client. The document's redirect URIs must be on the same host
+or on the user's own machine. Claude Code and the Claude apps both use claude.ai's documents.
 
 Other local programs register themselves and may only use loopback redirect URIs (`127.0.0.1`, `[::1]`,
 `localhost`, any port), so the code can only go back to the user's own machine. The registration isn't stored:
@@ -55,9 +56,10 @@ the client ID speki hands out is the sealed registration itself.
 Without this split, someone could register a client called "Claude Code" with their own redirect URI, mail a
 user the sign-in link, and receive a read-write code when the user clicks continue.
 
-Fetching a metadata document only goes to allow-listed hosts on port 443, refuses private and internal
-addresses after DNS resolution, follows no redirects, and reads at most 64 KiB in 5 seconds. Documents are
-cached for 10 minutes and refreshed in the background.
+Fetching a metadata document only goes to allow-listed hosts and paths on port 443, refuses dot segments in
+the path and private and internal addresses after DNS resolution, follows no redirects, and reads at most
+64 KiB of `application/json` in 5 seconds. Documents are cached for 10 minutes and refreshed in the
+background.
 
 ### The details that make it safe
 

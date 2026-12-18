@@ -103,11 +103,20 @@ func TestNew(t *testing.T) {
 			want: []string{"auth.key and auth.keys are both set"},
 		},
 		{
-			name: "metadata host with a scheme",
+			name: "bad metadata hosts",
 			cfg: with(func(c *service.Config) {
-				c.Auth.ClientMetadataHosts = []string{"https://claude.ai", "Claude.ai", "claude.ai."}
+				c.Auth.ClientMetadataHosts = []string{"https://claude.ai", "Claude.ai", "claude.ai.", "claude.ai/oauth/../x", "claude.ai/oauth?x"}
 			}),
-			want: []string{"client_metadata_hosts"},
+			want: []string{
+				"client_metadata_hosts: \"https://claude.ai\"", "\"Claude.ai\"", "\"claude.ai.\"", "\"claude.ai/oauth/../x\"",
+				"\"claude.ai/oauth?x\"",
+			},
+		},
+		{
+			name: "metadata hosts with and without a path",
+			cfg: with(func(c *service.Config) {
+				c.Auth.ClientMetadataHosts = []string{"claude.ai", "claude.ai/oauth/", "example.com/oauth/client.json"}
+			}),
 		},
 		{
 			name: "negative sign-in days",

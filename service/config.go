@@ -56,7 +56,8 @@ type Auth struct {
 	Key string `yaml:"key"`
 	// Keys is the key file speki seals its tokens with.
 	Keys string `yaml:"keys"`
-	// ClientMetadataHosts are the hosts whose client metadata documents are accepted. Default claude.ai.
+	// ClientMetadataHosts are where client metadata documents are accepted from: each a host, optionally
+	// followed by a path prefix. Default claude.ai/oauth/.
 	ClientMetadataHosts []string `yaml:"client_metadata_hosts"`
 	// SignInDays makes users sign in again this many days after signing in. Zero means no limit.
 	SignInDays int64 `yaml:"sign_in_days"`
@@ -213,7 +214,7 @@ func (c Config) withDefaults() Config {
 		c.GitHub.OAuthURL = gh.DefaultOAuthURL
 	}
 	if len(c.Auth.ClientMetadataHosts) == 0 {
-		c.Auth.ClientMetadataHosts = []string{"claude.ai"}
+		c.Auth.ClientMetadataHosts = []string{"claude.ai/oauth/"}
 	}
 	if c.Version == "" {
 		c.Version = "dev"
@@ -277,8 +278,8 @@ func (c Config) validate() error {
 		errs = append(errs, err)
 	}
 	for _, h := range c.Auth.ClientMetadataHosts {
-		if h == "" || strings.ContainsAny(h, ":/@ ") || h != strings.ToLower(h) || strings.HasSuffix(h, ".") {
-			errs = append(errs, fmt.Errorf("auth.client_metadata_hosts: %q isn't a host name in lower case (write claude.ai, not https://claude.ai)", h))
+		if !metadataHost(h) {
+			errs = append(errs, fmt.Errorf("auth.client_metadata_hosts: %q isn't a host name in lower case with an optional path (write claude.ai/oauth/, not https://claude.ai/oauth/)", h))
 		}
 	}
 	if c.Auth.SignInDays < 0 || c.Auth.SignInDays > 3650 {
@@ -383,4 +384,20 @@ func secureScheme(u *url.URL) bool {
 		return ip != nil && ip.IsLoopback()
 	}
 	return false
+}
+
+// metadataHost reports whether h is a lowercase host name, optionally followed by a path prefix without
+// dot segments, a query or a fragment.
+func metadataHost(h string) bool {
+	host, path, _ := strings.Cut(h, "/")
+	if host == "" || strings.ContainsAny(host, ":@ ") || host != strings.ToLower(host) || strings.HasSuffix(host, ".") ||
+		strings.ContainsAny(path, "?#%\\ ") {
+		return false
+	}
+	for seg := range strings.SplitSeq(path, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
 }

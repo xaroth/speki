@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
 	"syscall"
 	"time"
 )
@@ -29,8 +29,9 @@ func publicTransport() http.RoundTripper {
 	}
 }
 
-// newMetadataFetcher returns a function that fetches client metadata documents from the allowed hosts
-// only, through rt, following no redirects, and reading at most metadataMaxBytes within five seconds.
+// newMetadataFetcher returns a function that fetches client metadata documents under the allowed hosts
+// and paths only, through rt, following no redirects, and reading at most metadataMaxBytes of
+// application/json within five seconds.
 func newMetadataFetcher(hosts []string, rt http.RoundTripper) func(ctx context.Context, url string) ([]byte, error) {
 	hc := &http.Client{
 		Timeout:       5 * time.Second,
@@ -39,7 +40,7 @@ func newMetadataFetcher(hosts []string, rt http.RoundTripper) func(ctx context.C
 	}
 	return func(ctx context.Context, rawURL string) ([]byte, error) {
 		u, err := url.Parse(rawURL)
-		if err != nil || u.Scheme != "https" || !slices.Contains(hosts, u.Hostname()) {
+		if err != nil || !metadataURLAllowed(u, hosts) {
 			return nil, errors.New("not an allowed metadata URL")
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
@@ -54,6 +55,11 @@ func newMetadataFetcher(hosts []string, rt http.RoundTripper) func(ctx context.C
 		defer resp.Body.Close()
 		if err := statusError(resp); err != nil {
 			return nil, err
+		}
+		// Not errNoDocument: a 200 with the wrong type is more likely a CDN challenge page than a removal.
+		mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		if err != nil || mt != "application/json" {
+			return nil, fmt.Errorf("content type %q, want application/json", resp.Header.Get("Content-Type"))
 		}
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, metadataMaxBytes+1))
 		if err != nil {

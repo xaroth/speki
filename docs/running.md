@@ -238,7 +238,7 @@ claude.ai and the Claude apps: add a custom connector with the URL `https://spek
 client ID or secret.
 
 The first use opens a browser to sign in ([access.md](access.md#signing-in)). Other hosted web clients need
-their host in `auth.client_metadata_hosts`; local programs register themselves.
+their host and document path in `auth.client_metadata_hosts`; local programs register themselves.
 
 ## Running without Docker
 
@@ -300,7 +300,7 @@ read, so a config file baked into an image can be overridden at deploy time.
 | `auth.key` | | A single key, standard base64 of at least 32 random bytes |
 | `auth.keys` | | The contents of a key file, usually given as `keys_file`. Exactly one of `key` and `keys` |
 | `auth.sign_in_days` | none | Users sign in again this many days after signing in, at most 3650. Unset or `0`: only GitHub's refresh token expiry, which renews on use, ends a sign-in |
-| `auth.client_metadata_hosts` | `claude.ai` | Hosts whose client metadata documents are accepted, as bare lowercase host names (`claude.ai`, not `https://claude.ai`). Empty means the default |
+| `auth.client_metadata_hosts` | `claude.ai/oauth/` | Where client metadata documents are accepted from: a lowercase host name, optionally followed by a path prefix (`claude.ai/oauth/`, not `https://claude.ai/oauth/`). A prefix matches whole path segments; a bare host trusts every path on it. Empty means the default |
 | `sync.data_dir` | `data` | Git copies and search indexes. Local disk |
 | `sync.poll_interval` | `1m` | How often to check vaults for new commits |
 | `sync.discovery_interval` | `5m` | How often to look for new and removed vaults |

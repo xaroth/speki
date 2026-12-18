@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +26,7 @@ type client struct {
 
 type clientResolver struct {
 	keys  *seal.Keyring
-	hosts []string
+	hosts []string // host, optionally followed by a path prefix: claude.ai/oauth/
 	fetch func(ctx context.Context, url string) ([]byte, error)
 	now   func() time.Time
 
@@ -78,8 +77,8 @@ func newClientResolver(keys *seal.Keyring, hosts []string) *clientResolver {
 
 var errUnknownClient = errors.New("unknown client")
 
-// resolve returns the client behind clientID: a metadata document URL on an allowed host, or a sealed
-// registration.
+// resolve returns the client behind clientID: a metadata document URL under an allowed host and path, or
+// a sealed registration.
 func (r *clientResolver) resolve(ctx context.Context, clientID string) (client, error) {
 	if strings.HasPrefix(clientID, "https://") {
 		return r.metadataClient(ctx, clientID)
@@ -94,8 +93,8 @@ func (r *clientResolver) resolve(ctx context.Context, clientID string) (client, 
 
 func (r *clientResolver) metadataClient(ctx context.Context, clientID string) (client, error) {
 	u, err := url.Parse(clientID)
-	if err != nil || u.User != nil || u.Port() != "" || u.RawQuery != "" || u.Fragment != "" || !slices.Contains(r.hosts, u.Hostname()) {
-		return client{}, fmt.Errorf("%w: metadata documents are only accepted from %s, without a query", errUnknownClient, strings.Join(r.hosts, ", "))
+	if err != nil || !metadataURLAllowed(u, r.hosts) {
+		return client{}, fmt.Errorf("%w: metadata documents are only accepted under %s, without a query", errUnknownClient, strings.Join(r.hosts, ", "))
 	}
 	now := r.now()
 	r.mu.Lock()
@@ -265,6 +264,32 @@ func isLoopback(u string) bool {
 	switch p.Hostname() {
 	case "127.0.0.1", "::1", "localhost":
 		return true
+	}
+	return false
+}
+
+// metadataURLAllowed reports whether u may name a client metadata document: https on port 443, no query
+// or fragment, and under one of allowed, each a host optionally followed by a path prefix. A prefix
+// matches whole path segments, and dot segments are refused so a path can't climb out of its prefix.
+func metadataURLAllowed(u *url.URL, allowed []string) bool {
+	if u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.Port() != "" || u.RawQuery != "" || u.ForceQuery ||
+		u.Fragment != "" || strings.Contains(u.Path, "\\") {
+		return false
+	}
+	for seg := range strings.SplitSeq(u.Path, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	for _, a := range allowed {
+		host, prefix, _ := strings.Cut(a, "/")
+		if u.Hostname() != host {
+			continue
+		}
+		prefix = "/" + strings.TrimSuffix(prefix, "/")
+		if prefix == "/" || u.Path == prefix || strings.HasPrefix(u.Path, prefix+"/") {
+			return true
+		}
 	}
 	return false
 }

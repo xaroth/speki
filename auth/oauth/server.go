@@ -43,7 +43,8 @@ type Config struct {
 	ServerName string
 	// Description says what belongs in this speki, on the home page.
 	Description string
-	// ClientMetadataHosts are the hosts whose client metadata documents are accepted.
+	// ClientMetadataHosts are where client metadata documents are accepted from: each a host, optionally
+	// followed by a path prefix (claude.ai/oauth/).
 	ClientMetadataHosts []string
 	// SignInDays ends refresh chains this many days after the user signed in. Zero means no limit beyond
 	// the GitHub refresh token's own expiry.
