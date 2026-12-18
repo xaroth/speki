@@ -234,7 +234,7 @@ conflict: services/edge-proxy.md changed since you read it. Current version:
 | `secret_detected` | GitHub's push protection found a secret in the content. Remove it and tell the user |
 | `too_large` | Over a size limit, or a query needed more memory than queries may use. Says how to stay under it |
 | `timeout` | A query ran past 3 seconds, a search past 5, or the call ran out of its 50. After a change, read the document before retrying: it may have landed |
-| `rate_limited` | GitHub asked speki to slow down during a write. Says how long to wait |
+| `rate_limited` | GitHub asked speki to slow down during a write, or the user's queries used up their query time. Says how long to wait |
 | `unavailable` | Something on speki's or GitHub's side: the vault is building, failed, gone or rebuilding, GitHub no longer accepts the sign-in, too many queries are running or speki is short of memory for one, or another change to the vault was still being committed after 15 seconds. Ends with a request ID for the operator |
 
 Any error that isn't one of these classes becomes `unavailable` with a generic message and the request ID,

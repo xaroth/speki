@@ -122,8 +122,10 @@ ORDER BY d.updated DESC LIMIT 20;
   recursive CTEs.
 - No `PRAGMA`, `ATTACH`, writes or temporary tables, and no `randomblob`, `zeroblob`, `load_extension` or
   `sqlite_*` functions.
-- 200 rows, and as many as fit in one answer of 80 KiB, 3 seconds, one query per user at a time, at most
-  10 vaults. The result says when rows were cut.
+- 200 rows, and as many as fit in one answer of 80 KiB, 3 seconds, one query per user at a time, 10
+  seconds of query time per user and then 10 seconds a minute, at most 10 vaults. The result says when rows
+  were cut.
+- No bound parameters (`?`, `:name`): write values into the SQL.
 
 ## The sandbox
 

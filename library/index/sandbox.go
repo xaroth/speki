@@ -28,7 +28,7 @@ import (
 
 // Query limits.
 const (
-	// QueryTimeout is how long a query may take, waiting for a connection included.
+	// QueryTimeout is how long a query may take, waiting for a connection included. Query enforces it.
 	QueryTimeout    = 3 * time.Second
 	MaxQuerySources = 10
 	maxQueryRows    = 200
@@ -87,9 +87,11 @@ func NewSandbox() (*Sandbox, error) {
 // Close closes the sandbox.
 func (s *Sandbox) Close() error { return s.db.Close() }
 
-// Query runs one SELECT against the sources, which appear in the views' vault column by name. ctx bounds
-// the whole call, waiting for a connection included.
+// Query runs one SELECT against the sources, which appear in the views' vault column by name. The whole
+// call, waiting for a connection included, ends at ctx's deadline or after QueryTimeout, whichever is first.
 func (s *Sandbox) Query(ctx context.Context, sources []Source, query string) (Rows, error) {
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeout)
+	defer cancel()
 	ctx, span := telemetry.Tracer().Start(ctx, "index.Query", trace.WithAttributes(attribute.Int("speki.vaults", len(sources))))
 	defer span.End()
 	if len(sources) > MaxQuerySources {
@@ -135,12 +137,34 @@ func (s *Sandbox) Query(ctx context.Context, sources []Source, query string) (Ro
 		return Rows{}, fmt.Errorf("set up the query sandbox: %w", err)
 	}
 
+	err = conn.Raw(func(dc any) error { return noParameters(dc.(*sqlite3.SQLiteConn), query) })
+	if errors.Is(err, ErrBadQuery) {
+		return Rows{}, err
+	}
+	if err != nil {
+		return Rows{}, queryError(ctx, err, sources)
+	}
 	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		return Rows{}, queryError(ctx, err, sources)
 	}
 	defer func() { _ = rows.Close() }()
 	return readRows(ctx, rows, sources)
+}
+
+// noParameters refuses a query with bound parameters, which would otherwise fail in the driver with an
+// error that isn't SQLite's and reads as speki's fault.
+func noParameters(c *sqlite3.SQLiteConn, query string) error {
+	stmt, err := c.Prepare(query)
+	if err != nil {
+		return err
+	}
+	n := stmt.NumInput()
+	_ = stmt.Close()
+	if n > 0 {
+		return fmt.Errorf("%w: parameters (?, :name, @name, $name) aren't supported. Write the values into the SQL", ErrBadQuery)
+	}
+	return nil
 }
 
 // take waits a little for a free query slot.

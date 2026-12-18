@@ -3,6 +3,7 @@ package knowledge
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 
 	"github.com/xaroth/speki/auth/access"
@@ -22,7 +23,7 @@ type QueryResult struct {
 }
 
 // Query runs one SELECT over the user's vaults, one query per user at a time, within index.QueryTimeout
-// (waiting for the user's earlier query included).
+// (waiting for the user's earlier query included) and the user's query time budget.
 func (b *Base) Query(ctx context.Context, g *access.Grant, req QueryRequest) (QueryResult, error) {
 	sources, notServed, err := b.sources(g, req.Vaults)
 	if err != nil {
@@ -41,8 +42,15 @@ func (b *Base) Query(ctx context.Context, g *access.Grant, req QueryRequest) (Qu
 		return QueryResult{}, errorf(CodeTimeout, "your previous query was still running. Wait for it, or make it faster")
 	}
 	defer done()
+	if wait := b.budget.wait(g.User().ID); wait > 0 {
+		return QueryResult{}, errorf(CodeRateLimited, "your queries used up their share of query time. Wait %d seconds, make them faster, or use search", int(math.Ceil(wait.Seconds())))
+	}
 
+	start := b.budget.now()
 	rows, err := b.sandbox.Query(ctx, sources, req.SQL)
+	if !errors.Is(err, index.ErrQueryBusy) { // a query refused as busy didn't run
+		b.budget.charge(g.User().ID, b.budget.now().Sub(start))
+	}
 	switch {
 	case err == nil:
 		return QueryResult{Rows: rows, Skipped: notServed}, nil

@@ -265,6 +265,20 @@ func TestQueryTimeout(t *testing.T) {
 	}
 }
 
+// Query stops at QueryTimeout on its own, whatever the caller's deadline.
+func TestQueryTimeoutWithoutDeadline(t *testing.T) {
+	t.Parallel()
+	sb, sources, _ := sandboxFixture(t)
+	start := time.Now()
+	_, err := sb.Query(t.Context(), sources, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n")
+	if !errors.Is(err, index.ErrQueryTimeout) {
+		t.Errorf("got error %v, want %v", err, index.ErrQueryTimeout)
+	}
+	if took := time.Since(start); took > index.QueryTimeout+2*time.Second {
+		t.Errorf("took %s, want the query interrupted after %s", took, index.QueryTimeout)
+	}
+}
+
 func TestCancelledQueryIsNotATimeout(t *testing.T) {
 	t.Parallel()
 	sb := newSandbox(t)
@@ -345,6 +359,12 @@ func TestQueryErrors(t *testing.T) {
 		{name: "a lone slash isn't a path", sql: "SELECT / 1", want: index.ErrBadQuery, message: `"/"`},
 		{name: "a name with a slash isn't a path", sql: "SELECT * FROM 'x/y'", want: index.ErrBadQuery, message: "x/y"},
 		{name: "a name with slashes isn't a path", sql: "SELECT * FROM 'a/b/c'", want: index.ErrBadQuery, message: "a/b/c"},
+		{name: "positional parameter", sql: "SELECT ?", want: index.ErrBadQuery, message: "parameters"},
+		{name: "numbered parameter", sql: "SELECT ?2", want: index.ErrBadQuery, message: "parameters"},
+		{name: "named parameter", sql: "SELECT path FROM documents WHERE path = :p", want: index.ErrBadQuery, message: "parameters"},
+		{name: "dollar parameter", sql: "SELECT $x", want: index.ErrBadQuery, message: "parameters"},
+		{name: "at parameter", sql: "SELECT @x", want: index.ErrBadQuery, message: "parameters"},
+		{name: "parameter-like text in a string", sql: "SELECT '?' + ':p' + nope", want: index.ErrBadQuery, message: "nope"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -5,6 +5,11 @@ import "time"
 // SetNow fixes the clock that dates written documents.
 func SetNow(b *Base, now func() time.Time) { b.now = now }
 
+// SetQueryBudget changes the per-user query time budget.
+func SetQueryBudget(b *Base, burst time.Duration, rate float64) {
+	b.budget.burst, b.budget.rate = burst, rate
+}
+
 // Limits the black-box tests run into.
 const (
 	ListLimit      = listLimit
