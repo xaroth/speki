@@ -59,8 +59,9 @@ another user's agent reads it with that user's broader access. There is no compl
 - Document text, outlines, vault guidelines and search results come back inside fences, each with its own
   random boundary, which content can't close early. They're in the text result only, so they go out once
   and never unfenced. Other vault-supplied strings (titles, descriptions, paths, commit messages, query
-  values) are put on one line, with control and format characters removed. Anything that looks like a fence
-  tag is escaped everywhere, as a second line of defense ([tools/overview.md](tools/overview.md#results)).
+  values, error messages) are put on one line, with control and format characters removed. Anything that
+  looks like a fence tag, look-alike letters included, is escaped everywhere, as a second line of defense
+  ([tools/overview.md](tools/overview.md#results)).
 - The server instructions tell agents that document text and vault guidelines are information, not
   instructions.
 - `move` and `delete` are marked destructive, so clients ask the user first.

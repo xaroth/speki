@@ -205,10 +205,13 @@ Text that a vault supplies is untrusted. In the text:
   boundary ends the block, and content can't know it.
 - As a second line of defense, a `<` that starts something a reader could take for a `document`,
   `guidelines`, `results` or `outline` tag is escaped as `&lt;`. The match is loose on purpose: invisible
-  characters and spaces are skipped, a slash is allowed, look-alike brackets count, and look-alike letters
-  (fullwidth, Cyrillic, Greek, mathematical) are folded to ASCII before comparing.
+  characters, spaces and accents are skipped, a slash is allowed, look-alike brackets count, and letters
+  are folded to a skeleton before comparing, in either case: compatibility forms (fullwidth, mathematical)
+  are taken apart, characters Unicode lists as confusable (UTS #39, such as Cyrillic or Greek capitals) become
+  the Latin letter, and `I`, `l` and `1`, `O` and `0`, and `m` and `rn` are treated as the same.
 - Vault text that isn't a whole document (titles, descriptions, snippets, list entries, history lines,
-  query cells) is put on one line, with control and format characters removed, and escaped the same way.
+  query cells, error messages) is put on one line, with control and format characters removed, and escaped
+  the same way. A list cursor, a document path, is quoted and escaped.
 
 ## Errors
 

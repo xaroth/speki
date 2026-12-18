@@ -62,21 +62,21 @@ func isLessThan(r rune) bool {
 }
 
 func startsFenceName(s string) bool {
-	var name []rune
+	var name strings.Builder
 	for _, r := range s {
-		if len(name) == len("guidelines") {
+		if name.Len() >= maxFoldedName {
 			break
 		}
 		switch {
 		case ignorable(r):
 			continue
-		case len(name) == 0 && (r == '/' || r == '／' || r == '⁄' || r == '∕'):
+		case name.Len() == 0 && (r == '/' || r == '／' || r == '⁄' || r == '∕'):
 			continue
 		}
-		name = append(name, fold(r))
+		name.WriteString(fold(r))
 	}
-	folded := string(name)
-	for _, n := range fenceNames {
+	folded := name.String()
+	for _, n := range foldedNames {
 		if strings.HasPrefix(folded, n) {
 			return true
 		}
@@ -88,20 +88,55 @@ func ignorable(r rune) bool {
 	return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me, unicode.Z)
 }
 
-// lookAlikes maps homoglyphs of the fence names' letters to the letters.
-var lookAlikes = map[rune]rune{
-	'а': 'a', 'с': 'c', 'ԁ': 'd', 'е': 'e', 'ё': 'e', 'ɡ': 'g', 'һ': 'h', 'і': 'i', 'ӏ': 'l', 'ⅼ': 'l',
-	'м': 'm', 'п': 'n', 'о': 'o', 'ο': 'o', 'ѕ': 's', 'т': 't', 'υ': 'u', 'ս': 'u', 'ı': 'i', 'ℓ': 'l',
-	'ⅾ': 'd', 'ⅰ': 'i', 'ⅿ': 'm', 'ⅽ': 'c',
+var foldedNames, maxFoldedName = func() ([]string, int) {
+	names := make([]string, len(fenceNames))
+	longest := 0
+	for i, n := range fenceNames {
+		names[i] = foldString(n)
+		longest = max(longest, len(names[i]))
+	}
+	return names, longest
+}()
+
+// fold maps r to a skeleton in the spirit of UTS #39: compatibility forms (fullwidth, mathematical) and
+// accents are taken apart, look-alikes become their prototypes, and letters that are confusable in ASCII
+// (I, l, 1; O, 0; m, rn) share one form. Case is ignored.
+func fold(r rune) string {
+	var b strings.Builder
+	for _, d := range norm.NFKD.String(string(r)) {
+		if unicode.In(d, unicode.Mn, unicode.Me) {
+			continue
+		}
+		if p, ok := lookAlikes[d]; ok {
+			b.WriteString(p)
+		} else if p, ok := confusables[d]; ok {
+			b.WriteString(foldString(p))
+		} else if p, ok := confusables[unicode.ToLower(d)]; ok {
+			b.WriteString(foldString(p))
+		} else {
+			b.WriteString(foldString(string(d)))
+		}
+	}
+	return b.String()
 }
 
-func fold(r rune) rune {
-	if n := []rune(norm.NFKC.String(string(r))); len(n) == 1 { // fullwidth, mathematical and similar forms
-		r = n[0]
+// lookAlikes are look-alikes UTS #39 doesn't map to Latin letters but that pass for them in many fonts.
+var lookAlikes = map[rune]string{'м': "rn", 'п': "n", 'т': "t"}
+
+// foldString folds ASCII confusables and case.
+func foldString(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch r = unicode.ToLower(r); r {
+		case 'i', '1', '|':
+			b.WriteByte('l')
+		case '0':
+			b.WriteByte('o')
+		case 'm':
+			b.WriteString("rn")
+		default:
+			b.WriteRune(r)
+		}
 	}
-	r = unicode.ToLower(r)
-	if a, ok := lookAlikes[r]; ok {
-		return a
-	}
-	return r
+	return b.String()
 }

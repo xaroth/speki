@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/xaroth/speki/auth/access"
@@ -114,7 +115,7 @@ func (s *Server) list(ctx context.Context, g *access.Grant, in ListInput) (ListO
 		b.WriteString("This vault has no documents yet.\n")
 	}
 	if l.NextCursor != "" {
-		fmt.Fprintf(&b, "More entries follow: call list again with cursor %q.\n", l.NextCursor)
+		fmt.Fprintf(&b, "More entries follow: call list again with cursor %s.\n", escapeMarkers(strconv.Quote(l.NextCursor)))
 	}
 	if l.Guidelines != "" {
 		b.WriteString(fence("guidelines", l.Guidelines))

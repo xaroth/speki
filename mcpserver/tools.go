@@ -224,8 +224,8 @@ func handle[In, Out any](s *Server, name string, f toolFunc[In, Out]) mcp.ToolHa
 			"outcome", outcome,
 			"duration_ms", took.Milliseconds(),
 		)
-		if err != nil {
-			return nil, nil, err
+		if err != nil { // messages can carry paths and parse errors from files committed outside speki
+			return nil, nil, errors.New(oneLine(err.Error()))
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
 	}
