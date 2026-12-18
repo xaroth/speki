@@ -2,9 +2,10 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
-	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/xaroth/speki/auth/access"
 	"github.com/xaroth/speki/knowledge"
@@ -79,16 +80,20 @@ func (s *Server) list(ctx context.Context, g *access.Grant, in ListInput) (ListO
 		return out, b.String(), nil
 	}
 
+	cursor, err := decodeListCursor(in.Cursor)
+	if err != nil {
+		return ListOutput{}, "", err
+	}
 	l, err := s.kb.List(ctx, g, knowledge.ListRequest{
 		Vault:     in.Vault,
 		Path:      in.Path,
 		Recursive: in.Recursive,
-		Cursor:    in.Cursor,
+		Cursor:    cursor,
 	})
 	if err != nil {
 		return ListOutput{}, "", err
 	}
-	out := ListOutput{Folders: l.Folders, NextCursor: l.NextCursor}
+	out := ListOutput{Folders: l.Folders, NextCursor: encodeListCursor(l.NextCursor)}
 	var b strings.Builder
 	for _, f := range l.Folders {
 		fmt.Fprintf(&b, "%s\n", oneLine(f))
@@ -115,10 +120,27 @@ func (s *Server) list(ctx context.Context, g *access.Grant, in ListInput) (ListO
 		b.WriteString("This vault has no documents yet.\n")
 	}
 	if l.NextCursor != "" {
-		fmt.Fprintf(&b, "More entries follow: call list again with cursor %s.\n", escapeMarkers(strconv.Quote(l.NextCursor)))
+		fmt.Fprintf(&b, "More entries follow: call list again with cursor %q.\n", out.NextCursor)
 	}
 	if l.Guidelines != "" {
 		b.WriteString(fence("guidelines", l.Guidelines))
 	}
 	return out, b.String(), nil
+}
+
+// The list cursor is the path of the last document shown. It goes out encoded, so a path can't carry
+// text into the result and the cursor always comes back unchanged.
+func encodeListCursor(path string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(path))
+}
+
+func decodeListCursor(cursor string) (string, error) {
+	if cursor == "" {
+		return "", nil
+	}
+	path, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil || len(path) == 0 || !utf8.Valid(path) {
+		return "", &knowledge.Error{Code: knowledge.CodeInvalid, Message: "the cursor isn't one list returned. Leave it out to start from the beginning"}
+	}
+	return string(path), nil
 }

@@ -104,7 +104,8 @@ changing it.
   entries.
 - When more entries follow, the documents are followed by "More entries follow: call list again with
   cursor "..."." The agent passes that as `cursor` with the same `vault` and `path`. Paging is by path
-  rather than by offset, so the cursor stays valid when documents are added or removed in between.
+  rather than by offset, so the cursor stays valid when documents are added or removed in between. The
+  cursor is the last path shown, base64url-encoded, so a path can't carry text into the result.
 - The vault's guidelines come last, in a `guidelines` fence, when listing the vault's root without a
   cursor, so an agent that starts browsing a vault sees its rules.
 - A document whose file can't be parsed is listed as `[broken]`, with its path as title.
@@ -115,6 +116,6 @@ changing it.
 
 | Code | When |
 |---|---|
-| `invalid` | Both `vault` and `repositories`; a malformed repository or more than 10; a cursor from another listing |
+| `invalid` | Both `vault` and `repositories`; a malformed repository or more than 10; a cursor `list` didn't return, or from another listing |
 | `not_found` | No such vault the user can read; a folder other than the root with nothing under it |
 | `unavailable` | The vault is building, failed or gone |

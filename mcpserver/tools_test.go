@@ -321,10 +321,10 @@ func TestTools(t *testing.T) {
 				Guidelines: "Short pages.",
 			}},
 			tool:    "list",
-			args:    map[string]any{"vault": "ours/kb", "path": "services", "recursive": true, "cursor": "services/0.md"},
+			args:    map[string]any{"vault": "ours/kb", "path": "services", "recursive": true, "cursor": "c2VydmljZXMvMC5tZA"},
 			wantReq: knowledge.ListRequest{Vault: "ours/kb", Path: "services", Recursive: true, Cursor: "services/0.md"},
 			wantText: "services/edge/\n<results boundary=\"B\">\nservices/a.md  A B  updated 2026-10-09\n  About A.\n</results boundary=\"B\">\n" +
-				"More entries follow: call list again with cursor \"services/a.md\".\n" +
+				"More entries follow: call list again with cursor \"c2VydmljZXMvYS5tZA\".\n" +
 				"<guidelines boundary=\"B\">\nShort pages.\n</guidelines boundary=\"B\">\n",
 		},
 		{

@@ -211,7 +211,7 @@ Text that a vault supplies is untrusted. In the text:
   the Latin letter, and `I`, `l` and `1`, `O` and `0`, and `m` and `rn` are treated as the same.
 - Vault text that isn't a whole document (titles, descriptions, snippets, list entries, history lines,
   query cells, error messages) is put on one line, with control and format characters removed, and escaped
-  the same way. A list cursor, a document path, is quoted and escaped.
+  the same way.
 
 ## Errors
 
