@@ -46,10 +46,9 @@ func (b *Base) Query(ctx context.Context, g *access.Grant, req QueryRequest) (Qu
 		return QueryResult{}, errorf(CodeRateLimited, "your queries used up their share of query time. Wait %d seconds, make them faster, or use search", int(math.Ceil(wait.Seconds())))
 	}
 
-	start := b.budget.now()
-	rows, err := b.sandbox.Query(ctx, sources, req.SQL)
-	if !errors.Is(err, index.ErrQueryBusy) { // a query refused as busy didn't run
-		b.budget.charge(g.User().ID, b.budget.now().Sub(start))
+	rows, ran, err := b.sandbox.QueryTimed(ctx, sources, req.SQL)
+	if ran > 0 { // not the wait for a slot, which other users' queries cause
+		b.budget.charge(g.User().ID, ran)
 	}
 	switch {
 	case err == nil:

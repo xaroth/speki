@@ -53,7 +53,7 @@ type githubAPI interface {
 
 // querier runs agents' SQL.
 type querier interface {
-	Query(ctx context.Context, sources []index.Source, sql string) (index.Rows, error)
+	QueryTimed(ctx context.Context, sources []index.Source, sql string) (index.Rows, time.Duration, error)
 }
 
 // notifier tells other instances that a vault changed, so they sync before their next poll.

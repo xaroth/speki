@@ -41,7 +41,7 @@ was left out. The text isn't fenced; each cell is put on one line and escaped in
 | Result size | one answer of 80 KiB, JSON-encoded: the header, the skipped-vaults line and each row as a line of text | the count line says truncated |
 | Time | 3 seconds, waiting for a slot included | `timeout` |
 | Queries per user | one at a time, per instance | the next waits, within its own 3 seconds |
-| Query time per user | 10 seconds, then 10 seconds a minute, per instance | `rate_limited`, with the wait |
+| Query time per user | 10 seconds holding a slot, then 10 seconds a minute, per instance | `rate_limited`, with the wait |
 | Queries in all | two at a time, per instance, across all users | waits up to 1 second, then `unavailable` |
 | Memory | a budget shared by all queries (`sqlite.query_memory_mib`) | `too_large` |
 | Vaults | 10 | `invalid` |
@@ -49,7 +49,8 @@ was left out. The text isn't fenced; each cell is put on one line and escaped in
 The sandbox also stops reading at 1 MiB, which bounds memory. Few shared slots keep few queries sharing the
 memory budget. The per-user time budget keeps them shared: a user looping queries that run the full 3
 seconds gets a sixth of one slot once their first 10 seconds are spent, so it takes about a dozen accounts
-doing so at once to hold up everyone else. Queries refused as busy don't count against it.
+doing so at once to hold up everyone else. Only the time a query holds a slot counts against it, not the
+time it waits for one or a refusal as busy.
 
 ## Errors
 

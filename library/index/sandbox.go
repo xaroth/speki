@@ -90,36 +90,46 @@ func (s *Sandbox) Close() error { return s.db.Close() }
 // Query runs one SELECT against the sources, which appear in the views' vault column by name. The whole
 // call, waiting for a connection included, ends at ctx's deadline or after QueryTimeout, whichever is first.
 func (s *Sandbox) Query(ctx context.Context, sources []Source, query string) (Rows, error) {
+	rows, _, err := s.QueryTimed(ctx, sources, query)
+	return rows, err
+}
+
+// QueryTimed is Query, and also says how long the query held a slot: zero when it never got one.
+func (s *Sandbox) QueryTimed(ctx context.Context, sources []Source, query string) (_ Rows, ran time.Duration, _ error) {
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeout)
 	defer cancel()
 	ctx, span := telemetry.Tracer().Start(ctx, "index.Query", trace.WithAttributes(attribute.Int("speki.vaults", len(sources))))
 	defer span.End()
 	if len(sources) > MaxQuerySources {
-		return Rows{}, fmt.Errorf("%w: at most %d vaults per query", ErrBadQuery, MaxQuerySources)
+		return Rows{}, 0, fmt.Errorf("%w: at most %d vaults per query", ErrBadQuery, MaxQuerySources)
 	}
 	err := singleStatement(query)
 	if err != nil {
-		return Rows{}, err
+		return Rows{}, 0, err
 	}
 
 	err = s.take(ctx)
 	if err != nil {
-		return Rows{}, err
+		return Rows{}, 0, err
 	}
-	defer func() { <-s.slots }()
+	start := time.Now()
+	defer func() {
+		<-s.slots
+		ran = time.Since(start)
+	}()
 	if overQueryBudget() {
-		return Rows{}, fmt.Errorf("%w: speki is short of memory", ErrQueryBusy)
+		return Rows{}, 0, fmt.Errorf("%w: speki is short of memory", ErrQueryBusy)
 	}
 
 	gens, release, err := acquireAll(sources)
 	defer release()
 	if err != nil {
-		return Rows{}, fmt.Errorf("query %w", err)
+		return Rows{}, 0, fmt.Errorf("query %w", err)
 	}
 
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return Rows{}, queryError(ctx, err, sources)
+		return Rows{}, 0, queryError(ctx, err, sources)
 	}
 	defer func() {
 		// Never hand this connection out again: database/sql gives a released connection straight to a
@@ -131,25 +141,26 @@ func (s *Sandbox) Query(ctx context.Context, sources []Source, query string) (Ro
 		return setUp(dc.(*sqlite3.SQLiteConn), sources, gens)
 	})
 	if serr, ok := errors.AsType[sqlite3.Error](err); ok && serr.Code == sqlite3.ErrInterrupt && ctx.Err() == nil {
-		return Rows{}, fmt.Errorf("%w: speki is short of memory", ErrQueryBusy)
+		return Rows{}, 0, fmt.Errorf("%w: speki is short of memory", ErrQueryBusy)
 	}
 	if err != nil {
-		return Rows{}, fmt.Errorf("set up the query sandbox: %w", err)
+		return Rows{}, 0, fmt.Errorf("set up the query sandbox: %w", err)
 	}
 
 	err = conn.Raw(func(dc any) error { return noParameters(dc.(*sqlite3.SQLiteConn), query) })
 	if errors.Is(err, ErrBadQuery) {
-		return Rows{}, err
+		return Rows{}, 0, err
 	}
 	if err != nil {
-		return Rows{}, queryError(ctx, err, sources)
+		return Rows{}, 0, queryError(ctx, err, sources)
 	}
 	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
-		return Rows{}, queryError(ctx, err, sources)
+		return Rows{}, 0, queryError(ctx, err, sources)
 	}
 	defer func() { _ = rows.Close() }()
-	return readRows(ctx, rows, sources)
+	out, err := readRows(ctx, rows, sources)
+	return out, 0, err
 }
 
 // noParameters refuses a query with bound parameters, which would otherwise fail in the driver with an

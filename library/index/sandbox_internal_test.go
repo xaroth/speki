@@ -49,13 +49,39 @@ func TestQueryBusy(t *testing.T) {
 	for range sandboxConns { // as if that many queries were running
 		sb.slots <- struct{}{}
 	}
-	_, err = sb.Query(t.Context(), nil, "SELECT 1")
-	if !errors.Is(err, ErrQueryBusy) {
-		t.Errorf("all slots taken: got %v, want %v", err, ErrQueryBusy)
+	_, ran, err := sb.QueryTimed(t.Context(), nil, "SELECT 1")
+	if !errors.Is(err, ErrQueryBusy) || ran != 0 {
+		t.Errorf("all slots taken: got %v after running %s, want %v after 0s", err, ran, ErrQueryBusy)
 	}
 	<-sb.slots
-	_, err = sb.Query(t.Context(), nil, "SELECT 1")
+	_, ran, err = sb.QueryTimed(t.Context(), nil, "SELECT 1")
+	if err != nil || ran <= 0 {
+		t.Errorf("a slot free: got %v after running %s, want nil after more than 0s", err, ran)
+	}
+}
+
+// The time a query waited for a slot isn't part of the time it reports running.
+func TestQueryTimedExcludesWait(t *testing.T) {
+	t.Parallel()
+	sb, err := NewSandbox()
 	if err != nil {
-		t.Errorf("a slot free: got %v, want nil", err)
+		t.Fatalf("NewSandbox: got error %v, want nil", err)
+	}
+	t.Cleanup(func() { _ = sb.Close() })
+	for range sandboxConns {
+		sb.slots <- struct{}{}
+	}
+	const held = 200 * time.Millisecond
+	go func() {
+		time.Sleep(held)
+		<-sb.slots
+	}()
+	start := time.Now()
+	_, ran, err := sb.QueryTimed(t.Context(), nil, "SELECT 1")
+	if err != nil {
+		t.Fatalf("got error %v, want nil", err)
+	}
+	if waited := time.Since(start); waited < held || ran >= held {
+		t.Errorf("took %s and reported %s, want at least %s and less than it", waited, ran, held)
 	}
 }

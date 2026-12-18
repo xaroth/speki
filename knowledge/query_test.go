@@ -165,3 +165,15 @@ func TestQueryBudgetPerUser(t *testing.T) {
 		t.Errorf("another user's query: got %v, want no error", err)
 	}
 }
+
+// Waiting for a slot that others hold doesn't count against a user's query time.
+func TestQueryBusyNotCharged(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	knowledge.SetQueryBudget(f.base, time.Millisecond, 1e-6)
+	_, err := f.base.Query(t.Context(), f.grant, knowledge.QueryRequest{SQL: busySQL})
+	wantCode(t, err, knowledge.CodeUnavailable)
+	if _, err := f.base.Query(t.Context(), f.grant, knowledge.QueryRequest{SQL: "SELECT 1"}); err != nil {
+		t.Errorf("after a busy refusal: got %v, want no error", err)
+	}
+}
