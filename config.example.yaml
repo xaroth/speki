@@ -41,7 +41,7 @@ sync:
 
 # Set to run more than one instance: they share sign-in state and tell each other about changes.
 # redis:
-#   url_file: /run/secrets/redis-url   # redis:// or rediss://, password included
+#   url_file: /run/secrets/redis-url   # redis:// or rediss://, password included; see docs/security.md#redis
 
 telemetry:
   log_level: info

@@ -1,5 +1,6 @@
 // Package seal turns values into opaque, tamper-proof strings that only speki can open. Speki hands these
-// out instead of storing anything: client registrations, OAuth state, codes and tokens.
+// out instead of storing anything: client registrations, OAuth state, codes and tokens. It also seals the
+// GitHub answers instances share through Redis, so whoever can write to Redis can't forge them.
 package seal
 
 import (
@@ -30,6 +31,9 @@ const (
 	PurposeCode        Purpose = "code"
 	PurposeAccess      Purpose = "access"
 	PurposeRefresh     Purpose = "refresh"
+	// Values cached in the shared store: GitHub's answers about users, and those polled for the app.
+	PurposeAccessCache Purpose = "access-cache"
+	PurposeGitHubCache Purpose = "github-cache"
 )
 
 // ErrInvalid is returned by Open for a value that isn't a sealed value of that purpose from this keyring.

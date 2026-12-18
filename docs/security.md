@@ -150,6 +150,33 @@ See [query.md](query.md#the-sandbox).
 
 See [access.md](access.md#tokens).
 
+## Redis
+
+Redis is a trust boundary. Every instance trusts it with shared state, so run it with a password (or an ACL
+user), reachable only by speki, and connect with `rediss://` wherever traffic leaves a host or network you
+trust.
+
+- Cached GitHub answers are sealed: the access cache (which vaults a token's user can see, and team
+  memberships) and the answers discovery and polling share (installations, repositories, branch heads). They
+  use AES-256-GCM with keys derived from the auth keyring, one per cache. Each value is bound to its Redis
+  key and carries its expiry. A value that doesn't open, sits under another key or has expired reads as a
+  cache miss, and speki asks GitHub. A writer to Redis can't forge a user's vaults or an installation's
+  account, nor move one user's answer to another.
+- Values sealed with a key that leaves the keyring become misses, so rotating keys needs no cache flush.
+- Refresh results are sealed with the refresh token itself.
+- Not sealed: used-code markers, refresh locks, and change notices. A writer to Redis can delete a used-code
+  marker and so let an authorization code be used twice within its lifetime, hold locks to block refreshes,
+  or send notices that make instances sync early. Notices carry no content: a sync reads from GitHub.
+- A writer to Redis can replay an older sealed answer under the same key until its sealed expiry, plus the
+  minute of clock skew speki allows: 6 minutes for access; for shared GitHub answers, an hour or twice the
+  poll or discovery interval, whichever is longer, plus a minute. Holding an answer's `:lock` key makes
+  every instance use the stored answer as stale instead of asking GitHub, so a replayed answer is served
+  poll after poll for that whole window.
+- Values that don't open are counted in `speki_cache_unopened_total`
+  ([operating.md](operating.md#metrics)), so tampering, or instances with different keyrings, show up.
+- Anyone who can delete keys or stop Redis can deny service. See
+  [operating.md](operating.md#one-instance-or-several) for what fails without it.
+
 ## Transport
 
 - Cross-origin browser requests to `/mcp` are rejected, as the MCP spec asks.

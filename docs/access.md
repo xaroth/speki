@@ -153,7 +153,8 @@ which fall past the limit of 100, depends on the vaults each user can read.
 ## Caching and how fast access changes
 
 What GitHub says a user may see is cached for 5 minutes, keyed by a hash of the GitHub token, not by the
-user. With Redis, every instance shares the cache. Someone removed from an organization, repository or team,
+user. With Redis, every instance shares the cache, sealed so that writers to Redis can't forge it
+([security.md](security.md#redis)). Someone removed from an organization, repository or team,
 or who revokes the app, keeps access for up to 5 minutes.
 
 The token's scope is applied after the cache, so a read-only sign-in never inherits a cached read-write

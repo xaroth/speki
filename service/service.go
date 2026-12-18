@@ -17,6 +17,7 @@ import (
 
 	"github.com/xaroth/speki/auth/access"
 	"github.com/xaroth/speki/auth/oauth"
+	"github.com/xaroth/speki/auth/seal"
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/knowledge"
 	"github.com/xaroth/speki/library"
@@ -126,7 +127,7 @@ func New(cfg Config, logger *slog.Logger) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	polled := newPolledGitHub(cfg, github, shared)
+	polled := newPolledGitHub(cfg, github, shared, keys)
 
 	lib := library.New(
 		polled,
@@ -143,7 +144,7 @@ func New(cfg Config, logger *slog.Logger) (*Service, error) {
 		github,
 		lib,
 		cfg.Access.RequiredOrgs,
-		shared,
+		seal.NewStore(shared, keys, seal.PurposeAccessCache),
 		logger,
 	)
 	auth := oauth.New(

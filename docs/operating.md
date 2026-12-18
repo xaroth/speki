@@ -123,6 +123,8 @@ instances then use about as much of the app's GitHub rate limit as one. `speki.y
 stay per instance. Every instance needs the same configuration: the same `public_url`, GitHub App, keys and
 Redis.
 
+- Redis is a trust boundary ([security.md](security.md#redis)). Require a password or an ACL user, keep it
+  reachable only by speki, and use `rediss://` when traffic crosses a network you don't trust.
 - Speki needs Redis 6.2 or later, or Valkey. It uses `GETDEL`, Lua scripts, and pub/sub on the
   `speki:vault-head` channel, so a restricted ACL user needs those. An instance that can't reach Redis at
   startup refuses to start.
@@ -141,9 +143,16 @@ Redis.
 With the Compose setup from [running.md](running.md), add a Redis service and point speki at it:
 
 ```sh
-printf '%s' 'redis://redis:6379/0' > secrets/redis-url
-chmod 400 secrets/redis-url && sudo chown 65532 secrets/redis-url
+pw=$(openssl rand -hex 32)
+printf 'requirepass %s\nmaxmemory-policy noeviction\nsave ""\nappendonly no\n' "$pw" > secrets/redis.conf
+printf 'redis://:%s@redis:6379/0' "$pw" > secrets/redis-url
+chmod 400 secrets/redis.conf secrets/redis-url && sudo chown 65532 secrets/redis-url
+sudo chown 999 secrets/redis.conf  # the redis image's user
 ```
+
+Traffic between containers on one Compose network stays on the host, so this uses `redis://`. For Redis on
+another host, or a managed one, use TLS: `rediss://:PASSWORD@redis.example.internal:6380/0`. Speki checks the
+server certificate against the system's roots.
 
 In `docker-compose.yaml`, add the service and the secret, and give the secret to speki:
 
@@ -151,8 +160,10 @@ In `docker-compose.yaml`, add the service and the secret, and give the secret to
 services:
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "/run/secrets/redis.conf"]
     restart: unless-stopped
+    secrets:
+      - redis.conf
 
   speki:
     # ...as before, plus:
@@ -171,6 +182,8 @@ secrets:
   # ...as before, plus:
   redis-url:
     file: ./secrets/redis-url
+  redis.conf:
+    file: ./secrets/redis.conf
 ```
 
 In `config.yaml`:
@@ -236,6 +249,7 @@ with names like `token`, `code`, `content` or `sql` are redacted.
 | `speki_tool_duration_seconds` | histogram | `tool` |
 | `speki_skill_requests_total` | counter | `method` (`skills/list`, `skills/get`, `resources/read`), `outcome` (`ok`, `not_found`, `invalid`, `timeout`, `canceled`, `unavailable`) |
 | `speki_skill_md_fetches_total` | counter | `SKILL.md` reads: host loads, verification and refetches, not model invocations |
+| `speki_cache_unopened_total` | counter | `purpose` (`access-cache`, `github-cache`), `reason` (`invalid`: not sealed with this keyring, or tampered; `expired`; `moved`: sealed under another key). Values in Redis that read as misses. A steady `invalid` rate means instances with different keyrings share one Redis, and each miss costs a GitHub call |
 | `speki_github_requests_total` | counter | `kind` (app, installation, user, oauth), `status` (the HTTP status, or `error` when no answer came) |
 | `speki_github_shared_reads_total` | counter | `call` (installations, repositories, branch_head), `result` (`hit`: another instance's answer; `fetched`: asked GitHub and shared; `stale`: another instance was asking, so an older answer was used; `direct`: nothing to share, asked GitHub). Only with Redis |
 | `speki_github_rate_remaining` | gauge | `kind`. For installations, the lowest across installations heard from recently |

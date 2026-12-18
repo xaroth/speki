@@ -2,6 +2,10 @@ package access_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"slices"
@@ -15,6 +19,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/xaroth/speki/auth/access"
+	"github.com/xaroth/speki/auth/seal"
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/store"
 	"github.com/xaroth/speki/vault"
@@ -790,6 +795,31 @@ func TestCacheShared(t *testing.T) {
 		if strings.Contains(k, "alice") {
 			t.Errorf("cache key %q contains the token", k)
 		}
+	}
+}
+
+func TestForgedCacheEntry(t *testing.T) {
+	t.Parallel()
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret)
+	keys, err := seal.SingleKey(base64.StdEncoding.EncodeToString(secret))
+	if err != nil {
+		t.Fatalf("SingleKey: %v", err)
+	}
+	// What a Redis writer would store to give bob every vault.
+	sum := sha256.Sum256([]byte("bob"))
+	forged := `{"repos":[{"RepoID":100,"Role":"admin"},{"RepoID":101,"Role":"admin"},{"RepoID":102,"Role":"admin"}],"expires":"2099-01-01T00:00:00Z"}`
+	lib := newLibrary([]vault.Vault{kb, infra, other, docs}, nil, nil)
+
+	mem := store.NewMemory()
+	_ = mem.Set(t.Context(), "access:repos:"+hex.EncodeToString(sum[:]), []byte(forged), time.Hour)
+	r := access.NewResolver(newGitHub(t), lib, nil, seal.NewStore(mem, keys, seal.PurposeAccessCache), discard())
+	g, err := r.Resolve(t.Context(), access.User{Token: "bob"})
+	if err != nil {
+		t.Fatalf("got err %v, want nil", err)
+	}
+	if diff := cmp.Diff([]string{"ours/docs"}, names(g.Readable())); diff != "" {
+		t.Errorf("readable vaults (-want +got):\n%s", diff)
 	}
 }
 
