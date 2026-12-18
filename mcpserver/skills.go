@@ -236,7 +236,7 @@ func (s *Server) skillCall(ctx context.Context, method string, f func(context.Co
 		err = mcp.ResourceNotFoundError(target.uri)
 	case isKnowledge && (kerr.Code == knowledge.CodeNotFound || kerr.Code == knowledge.CodeInvalid):
 		outcome = string(kerr.Code)
-		err = &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: kerr.Message}
+		err = &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: oneLine(kerr.Message)}
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		outcome = string(knowledge.CodeTimeout)
 		s.logger.WarnContext(ctx, "skills request ran out of time", "method", method, "login", g.User().Login, "err", err)

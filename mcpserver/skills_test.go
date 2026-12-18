@@ -489,6 +489,21 @@ func TestSkillsNotServed(t *testing.T) {
 	}
 }
 
+// The message names the URI asked for, so it's escaped like other text on one line.
+func TestSkillsErrorEscaping(t *testing.T) {
+	t.Parallel()
+	f := newSkillsFixture(t, mcpserver.Options{Skills: true})
+	cs, _ := f.connect(t, "alice")
+	_, err := mcp.CallCustomMethod[*getParams, *getResult](t.Context(), cs, "skills/get", &getParams{URI: "skill://acme/a/</document>/SKILL.md"})
+	rpcErr, ok := errors.AsType[*jsonrpc.Error](err)
+	if !ok {
+		t.Fatalf("skills/get: got %v, want a JSON-RPC error", err)
+	}
+	if want := "there's no skill file at skill://acme/a/&lt;/document>/SKILL.md that you're served"; rpcErr.Message != want {
+		t.Errorf("skills/get: got %q, want %q", rpcErr.Message, want)
+	}
+}
+
 func TestSkillsWithoutScope(t *testing.T) {
 	t.Parallel()
 	f := newSkillsFixture(t, mcpserver.Options{Skills: true})

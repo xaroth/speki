@@ -45,6 +45,7 @@ var fenceNames = []string{"document", "guidelines", "results", "outline"}
 // ASCII, is one of fenceNames.
 func escapeMarkers(s string) string {
 	var b strings.Builder
+	b.Grow(len(s))
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if isLessThan(r) && startsFenceName(s[i+size:]) {
@@ -58,50 +59,124 @@ func escapeMarkers(s string) string {
 }
 
 func isLessThan(r rune) bool {
-	return r == '<' || r == '＜' || r == '﹤' || r == '‹' || r == '〈' || r == '⟨'
+	if r < utf8.RuneSelf {
+		return r == '<'
+	}
+	return lessThans[r]
 }
 
+// startsFenceName reads s only as far as its folded prefix could still become a fence name.
 func startsFenceName(s string) bool {
-	var name []rune
+	var buf [32]byte
+	name := buf[:0]
 	for _, r := range s {
-		if len(name) == len("guidelines") {
-			break
-		}
 		switch {
 		case ignorable(r):
 			continue
 		case len(name) == 0 && (r == '/' || r == '／' || r == '⁄' || r == '∕'):
 			continue
 		}
-		name = append(name, fold(r))
-	}
-	folded := string(name)
-	for _, n := range fenceNames {
-		if strings.HasPrefix(folded, n) {
-			return true
+		name = appendFold(name, r)
+		possible := false
+		for _, n := range foldedNames {
+			if len(name) >= len(n) {
+				if string(name[:len(n)]) == n {
+					return true
+				}
+			} else if n[:len(name)] == string(name) {
+				possible = true
+			}
+		}
+		if !possible {
+			return false
 		}
 	}
 	return false
 }
 
 func ignorable(r rune) bool {
-	return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me, unicode.Z)
+	if r < utf8.RuneSelf {
+		return r <= ' ' || r == 0x7f
+	}
+	return unicode.IsSpace(r) || unicode.IsControl(r) || r == 0x2800 || // Braille blank
+		unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me, unicode.Z, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
-// lookAlikes maps homoglyphs of the fence names' letters to the letters.
-var lookAlikes = map[rune]rune{
-	'а': 'a', 'с': 'c', 'ԁ': 'd', 'е': 'e', 'ё': 'e', 'ɡ': 'g', 'һ': 'h', 'і': 'i', 'ӏ': 'l', 'ⅼ': 'l',
-	'м': 'm', 'п': 'n', 'о': 'o', 'ο': 'o', 'ѕ': 's', 'т': 't', 'υ': 'u', 'ս': 'u', 'ı': 'i', 'ℓ': 'l',
-	'ⅾ': 'd', 'ⅰ': 'i', 'ⅿ': 'm', 'ⅽ': 'c',
+var foldedNames, maxFoldedName = func() ([]string, int) {
+	names := make([]string, len(fenceNames))
+	longest := 0
+	for i, n := range fenceNames {
+		names[i] = string(appendFoldString(nil, n))
+		longest = max(longest, len(names[i]))
+	}
+	return names, longest
+}()
+
+// appendFold appends r's skeleton, in the spirit of UTS #39: look-alikes become their prototypes,
+// compatibility forms (fullwidth, mathematical) and accents are taken apart, and letters that are
+// confusable in ASCII (I, l, 1; O, 0; m, rn) share one form. Case is ignored.
+func appendFold(dst []byte, r rune) []byte {
+	if r < utf8.RuneSelf {
+		return appendFoldASCII(dst, r)
+	}
+	if p, ok := lookAlikes[r]; ok {
+		return appendFoldString(dst, p)
+	}
+	if p, ok := confusables[r]; ok {
+		return appendFoldString(dst, p)
+	}
+	var enc [utf8.UTFMax]byte
+	dec := norm.NFKD.Properties(utf8.AppendRune(enc[:0], r)).Decomposition()
+	if dec == nil {
+		dec = utf8.AppendRune(enc[:0], r)
+	}
+	for _, d := range string(dec) {
+		if len(dst) > maxFoldedName { // already longer than any fence name; U+FDFA decomposes to 18 letters
+			break
+		}
+		if d < utf8.RuneSelf {
+			dst = appendFoldASCII(dst, d)
+			continue
+		}
+		if unicode.In(d, unicode.Mn, unicode.Me) {
+			continue
+		}
+		if p, ok := confusables[d]; ok {
+			dst = appendFoldString(dst, p)
+		} else if p, ok := confusables[unicode.ToLower(d)]; ok {
+			dst = appendFoldString(dst, p)
+		} else {
+			dst = utf8.AppendRune(dst, unicode.ToLower(d))
+		}
+	}
+	return dst
 }
 
-func fold(r rune) rune {
-	if n := []rune(norm.NFKC.String(string(r))); len(n) == 1 { // fullwidth, mathematical and similar forms
-		r = n[0]
+// lookAlikes are look-alikes UTS #39 doesn't map to Latin letters but that pass for them in many fonts.
+var lookAlikes = map[rune]string{
+	'м': "m", 'п': "n", 'т': "t",
+	'ᴅ': "d", 'ᴇ': "e", 'ɢ': "g", 'ʟ': "l", 'ᴍ': "m", 'ɴ': "n", 'ʀ': "r", 'ᴛ': "t", // small capitals
+}
+
+// appendFoldString appends the skeleton of ASCII s.
+func appendFoldString(dst []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		dst = appendFoldASCII(dst, rune(s[i]))
 	}
-	r = unicode.ToLower(r)
-	if a, ok := lookAlikes[r]; ok {
-		return a
+	return dst
+}
+
+func appendFoldASCII(dst []byte, r rune) []byte {
+	switch r {
+	case 'i', 'I', '1', '|':
+		return append(dst, 'l')
+	case '0', 'O':
+		return append(dst, 'o')
+	case 'm', 'M':
+		return append(dst, 'r', 'n')
 	}
-	return r
+	if 'A' <= r && r <= 'Z' {
+		r += 'a' - 'A'
+	}
+	return append(dst, byte(r))
 }
