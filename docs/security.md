@@ -223,8 +223,9 @@ is a GitHub task. GitHub's push protection applies to speki's commits, and speki
     second of parsing), the file is too complex: it's indexed as broken and a write is refused. Prose,
     tables and link lists use under 1 per byte; a paragraph of thousands of lines with a bracket on each,
     such as pasted logs, uses a few hundred.
-  - Tables may have one cell per byte of the body, plus 65,536. goldmark pads every row to the header's
-    width, so a wide header over short rows would otherwise make millions of cells from a few KB.
+  - Tables may have one cell per byte of the body, plus 65,536. Every row counts the header's full width,
+    however few cells it holds, since goldmark pads each row to it; a wide header over short rows would
+    otherwise make millions of cells from a few KB.
   - Past 1,000 emphasis or strikethrough delimiters in one block, the rest are plain text.
   - Link reference definitions are taken in windows of 1,024 lines.
 

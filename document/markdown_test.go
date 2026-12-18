@@ -112,16 +112,25 @@ func TestParsePathological(t *testing.T) {
 		{name: "labels on lines", unit: "[a]\n", wantComplex: true},
 		{name: "unclosed html", unit: "<a ", wantComplex: true},
 		{name: "rows padded to a wide header", unit: "", wantComplex: true},
+		// Lines that look like delimiter rows but that goldmark skips, before the real one.
+		{name: "wide table after a split dash decoy", unit: "x\n-||-\n", wantComplex: true},
+		{name: "wide table after a spaced dash decoy", unit: "x\n|- -|\n", wantComplex: true},
+		{name: "wide table after an inner colon decoy", unit: "x\n|-:-|\n", wantComplex: true},
+		{name: "wide table after an indented decoy", unit: "x\n    |-|-|\n", wantComplex: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			var raw []byte
-			if testCase.unit == "" {
-				// goldmark pads every row to the header's width: 2,000 columns over 1,000 rows is 11 KB
-				// of source and 2 million cells.
-				raw = []byte(strings.Repeat("|h", 2000) + "|\n" + strings.Repeat("|-", 2000) + "|\n" + strings.Repeat("|x\n", 1000))
-			} else {
+			// goldmark pads every row to the header's width: 2,000 columns over 1,000 rows is 11 KB of
+			// source and 2 million cells.
+			wide := strings.Repeat("|h", 2000) + "|\n" + strings.Repeat("|-", 2000) + "|\n" + strings.Repeat("|x\n", 1000)
+			switch {
+			case testCase.unit == "":
+				raw = []byte(wide)
+			case strings.HasPrefix(testCase.name, "wide table"):
+				raw = []byte(testCase.unit + wide)
+			default:
 				raw = []byte(strings.Repeat(testCase.unit, (document.MaxSize-1)/len(testCase.unit)))
 			}
 			start := time.Now()

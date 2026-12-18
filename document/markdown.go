@@ -305,7 +305,9 @@ func paragraphTransformers() []util.PrioritizedValue {
 }
 
 // tableCells charges the cells a table would get, its delimiter row's width times its rows, to the budget.
-// Past it the parse is too complex, and the paragraph is dropped so the table is never built.
+// Past it the parse is too complex, and the paragraph is dropped so the table is never built. The table
+// extension builds from the first line it takes as a delimiter row, or from none, so the rule here must
+// be exactly its own.
 type tableCells struct{}
 
 func (tableCells) Transform(node *ast.Paragraph, reader text.Reader, pc parser.Context) {
@@ -317,11 +319,11 @@ func (tableCells) Transform(node *ast.Paragraph, reader text.Reader, pc parser.C
 	src := reader.Source()
 	for i := 1; i < lines.Len(); i++ {
 		seg := lines.At(i)
-		line := bytes.TrimSpace(seg.Value(src))
-		if !isTableDelimiter(line) {
+		cols := delimiterColumns(seg.Value(src))
+		if cols == 0 {
 			continue
 		}
-		b.cells -= (bytes.Count(line, []byte("|")) + 1) * (lines.Len() - i + 1)
+		b.cells -= cols * (lines.Len() - i + 1)
 		if b.cells < 0 {
 			b.tooComplex = true
 			node.Parent().RemoveChild(node.Parent(), node)
@@ -330,17 +332,45 @@ func (tableCells) Transform(node *ast.Paragraph, reader text.Reader, pc parser.C
 	}
 }
 
-// isTableDelimiter reports whether line could be a table's delimiter row, like "|---|:-:|".
-func isTableDelimiter(line []byte) bool {
-	if !bytes.ContainsRune(line, '-') {
-		return false
+// delimiterColumns returns the columns of a table delimiter row like "|---|:-:|", or 0 for a line that
+// isn't one. It follows goldmark's isTableDelim and parseDelimiter.
+func delimiterColumns(line []byte) int {
+	if w, _ := util.IndentWidth(line, 0); w > 3 {
+		return 0
 	}
+	allDashes := true
 	for _, c := range line {
-		if c != '|' && c != '-' && c != ':' && c != ' ' && c != '\t' {
-			return false
+		if c != '-' {
+			allDashes = false
+		}
+		if !util.IsSpace(c) && c != '-' && c != '|' && c != ':' {
+			return 0
 		}
 	}
-	return true
+	if allDashes {
+		return 0
+	}
+	cols := bytes.Split(line, []byte("|"))
+	if util.IsBlank(cols[0]) {
+		cols = cols[1:]
+	}
+	if len(cols) > 0 && util.IsBlank(cols[len(cols)-1]) {
+		cols = cols[:len(cols)-1]
+	}
+	for _, col := range cols {
+		if !delimiterColumn(col) {
+			return 0
+		}
+	}
+	return len(cols)
+}
+
+// delimiterColumn matches goldmark's column patterns together: ^\s*:?-+:?\s*$, where \s is RE2's.
+func delimiterColumn(col []byte) bool {
+	col = bytes.Trim(col, " \t\n\f\r")
+	col = bytes.TrimPrefix(col, []byte(":"))
+	col = bytes.TrimSuffix(col, []byte(":"))
+	return len(col) > 0 && len(bytes.Trim(col, "-")) == 0
 }
 
 // boundedRefs runs the link reference transformer on at most refWindow lines at a time. goldmark takes
