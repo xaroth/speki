@@ -118,7 +118,10 @@ An agent with push access writing `.github/workflows/x.yml` would run code with 
   isn't a clean relative path ([documents.md](documents.md#paths)).
 - Before creating a file, speki checks the git tree itself, not the index. The index leaves out files it
   doesn't serve (too large, LFS, unusable), and a write must not overwrite those.
-- Documents are capped at 1 MiB, frontmatter at 64 KiB, request bodies at 2 MiB.
+- Documents are capped at 1 MiB, frontmatter at 64 KiB, request bodies at 2 MiB. `edit` works out the size of
+  its result before replacing, so a small `replace_all` request can't build a huge string in memory, and
+  stops counting matches at two without `replace_all`, so a long `old_text` can't hold the write lock for
+  seconds.
 
 ## Escaping the SQL sandbox
 

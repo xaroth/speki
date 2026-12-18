@@ -24,10 +24,13 @@ no longer appears, the edit fails instead of landing in the wrong place.
 1. The user must be able to write to the vault in this session.
 2. The current document is loaded. When `version` is given and doesn't match, the answer is `conflict` with
    the current version.
-3. `old_text` is counted in the raw file, overlapping occurrences included, so `ab ab` in `ab ab ab` counts
-   twice and is ambiguous. Zero matches, or more than one without `replace_all`, is `invalid`, with the
-   count when there are several. With `replace_all`, every non-overlapping occurrence is replaced.
-4. The result must still be a valid document, and must not add problems the document didn't have
+3. `old_text` and `new_text` can each be at most 1 MiB, the size of a document.
+4. `old_text` is looked up in the raw file. Without `replace_all`, overlapping occurrences count, so `ab ab`
+   in `ab ab ab` appears twice and is ambiguous. Zero matches, or more than one without `replace_all`, is
+   `invalid`. With `replace_all`, every non-overlapping occurrence is replaced.
+5. When the replacements would make the document larger than 1 MiB, the edit is `too_large`, before
+   anything is replaced.
+6. The result must still be a valid document, and must not add problems the document didn't have
    ([documents.md](../documents.md#what-a-change-may-do)). Frontmatter that isn't valid YAML is always
    refused, because speki rewrites the block to set `updated`. Speki sets `updated` and commits; in an OKF vault
 it sets `generated` or `timestamp` instead, and checks OKF's rules ([okf.md](../okf.md)).
@@ -59,10 +62,10 @@ When the index hadn't caught up in time ([changes.md](../changes.md#after-the-co
 |---|---|
 | `maintained_by_people` | The vault is read-only; people maintain it in git |
 | `read_only_session`, `no_write_access` | The user can't write here ([changes.md](../changes.md#who-may-change-what)) |
-| `invalid` | Empty `old_text`; `old_text` not found or not unique; the result isn't a valid document or adds a problem |
+| `invalid` | Empty `old_text`, or longer than 1 MiB; `old_text` not found or not unique; the result isn't a valid document or adds a problem |
 | `not_found` | No such vault or document |
 | `conflict` | The document changed since `version`, or kept changing while speki tried to commit |
 | `broken` | The file can't be parsed. Only `delete` works on it |
-| `too_large` | The result is over 1 MiB, or its frontmatter over 64 KiB once the dates are set |
+| `too_large` | `new_text` or the result is over 1 MiB, or its frontmatter over 64 KiB once the dates are set |
 | `vault_read_only`, `secret_detected`, `rate_limited` | GitHub refused the commit |
 | `unavailable`, `timeout` | See [overview.md](overview.md#errors). After `timeout`, read the document before retrying |

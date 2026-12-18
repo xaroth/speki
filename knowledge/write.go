@@ -129,8 +129,13 @@ func (b *Base) Edit(ctx context.Context, g *access.Grant, req EditRequest) (Resu
 	if err := writableDocument(g, req.Vault, path); err != nil {
 		return Result{}, err
 	}
-	if req.OldText == "" {
+	switch {
+	case req.OldText == "":
 		return Result{}, errorf(CodeInvalid, "old_text is empty. Give the exact text to replace")
+	case len(req.OldText) > document.MaxSize:
+		return Result{}, errorf(CodeInvalid, "old_text is longer than a document can be (%d bytes). Give the exact text to replace", document.MaxSize)
+	case len(req.NewText) > document.MaxSize:
+		return Result{}, errorf(CodeTooLarge, "new_text is longer than a document can be (%d bytes). Split the document into smaller ones", document.MaxSize)
 	}
 	return b.change(ctx, g, req.Vault, req.Message, func(ctx context.Context, st state) (plan, error) {
 		cur, exists, err := st.document(ctx, path)
@@ -151,16 +156,24 @@ func (b *Base) Edit(ctx context.Context, g *access.Grant, req EditRequest) (Resu
 			return plan{}, err
 		}
 		text := string(raw)
-		n := countOverlapping(text, req.OldText)
+		// n is how many times strings.Replace will replace. Without replace_all, overlapping matches count
+		// too, as they make the edit ambiguous; counting stops at 2, past which the number doesn't matter.
+		n, limit := 0, 1
+		if req.ReplaceAll {
+			n, limit = strings.Count(text, req.OldText), -1
+		} else {
+			n = countOverlapping(text, req.OldText, 2)
+		}
 		switch {
 		case n == 0:
 			return plan{}, errorf(CodeInvalid, "old_text doesn't appear in %s. Read it again and copy the text exactly; whitespace and line endings count", cur.Path)
 		case n > 1 && !req.ReplaceAll:
-			return plan{}, errorf(CodeInvalid, "old_text appears %d times in %s. Include more of the surrounding text so it matches once, or set replace_all", n, cur.Path)
+			return plan{}, errorf(CodeInvalid, "old_text appears more than once in %s. Include more of the surrounding text so it matches once, or set replace_all", cur.Path)
 		}
-		limit := 1
-		if req.ReplaceAll {
-			limit = -1
+		// Checked before replacing: prepareDocument's size check comes too late to stop replace_all from
+		// building a result of gigabytes. Division instead of multiplication can't overflow.
+		if grow := len(req.NewText) - len(req.OldText); grow > 0 && (len(text) > document.MaxSize || grow > (document.MaxSize-len(text))/n) {
+			return plan{}, errorf(CodeTooLarge, "replacing old_text would make %s larger than %d bytes. Split the document into smaller ones", cur.Path, document.MaxSize)
 		}
 		next := strings.Replace(text, req.OldText, req.NewText, limit)
 		out, err := st.prepareDocument(ctx, cur.Path, raw, []byte(next), b.now())
@@ -312,18 +325,20 @@ func writableDocument(g *access.Grant, name string, paths ...string) error {
 	return nil
 }
 
-// countOverlapping counts the places sub appears in s, overlapping ones too: "ab ab" appears twice in
-// "ab ab ab", and an edit of it would be ambiguous.
-func countOverlapping(s, sub string) int {
+// countOverlapping counts the places sub appears in s, overlapping ones too, up to limit: "ab ab" appears
+// twice in "ab ab ab", and an edit of it would be ambiguous. Each match costs a scan, so counting every
+// one is quadratic.
+func countOverlapping(s, sub string, limit int) int {
 	n := 0
-	for i := 0; ; i++ {
+	for i := 0; n < limit; i++ {
 		j := strings.Index(s[i:], sub)
 		if j < 0 {
-			return n
+			break
 		}
 		n++
 		i += j
 	}
+	return n
 }
 
 // blobID returns the git blob SHA of content: its version.
