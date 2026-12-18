@@ -266,7 +266,7 @@ func (v *Vault) open(ctx context.Context, l *Library) error {
 		return fmt.Errorf("write vault details: %w", err)
 	}
 	if v.index == nil {
-		v.index, err = index.Open(ctx, filepath.Join(v.dir, indexDir), l.logger.With("vault", info.Name))
+		v.index, err = index.Open(ctx, filepath.Join(v.dir, indexDir), l.logger.With("vault", info.Name), index.WithParsing(l.parsing))
 		if err != nil {
 			return fmt.Errorf("open index: %w", err)
 		}

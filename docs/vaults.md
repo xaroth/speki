@@ -278,9 +278,9 @@ which is one of the ways SQLite databases get corrupted.
 The index has a schema version. An index with another version is rebuilt from git. There are no
 migrations, because rebuilding is always possible.
 
-A file that can't be parsed (not UTF-8, or frontmatter over 64 KiB) is indexed as broken instead of
-failing the update. One bad file must not stop a vault from updating: a document deleted because it held a
-secret would otherwise stay searchable.
+A file that can't be parsed (not UTF-8, frontmatter over 64 KiB, or markdown too complex to parse) is
+indexed as broken instead of failing the update. One bad file must not stop a vault from updating: a
+document deleted because it held a secret would otherwise stay searchable.
 
 ### Vault states
 

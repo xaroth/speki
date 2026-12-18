@@ -4,9 +4,11 @@
 package index_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/xaroth/speki/library/index"
@@ -80,3 +82,72 @@ func TestBuildStopsAtAFailedInsert(t *testing.T) {
 		t.Errorf("files read after the insert failed: got %d, want at most %d", read, total/2)
 	}
 }
+
+// limiter records what a Limiter is asked for.
+type limiter struct {
+	mu                 sync.Mutex
+	held, max, acquire int64
+}
+
+func (l *limiter) Acquire(_ context.Context, n int64) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.held += n
+	l.acquire += n
+	l.max = max(l.max, l.held)
+	return nil
+}
+
+func (l *limiter) Release(n int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.held -= n
+}
+
+// Build and Apply hold each file's size of the Limiter while parsing it.
+func TestParsingIsLimited(t *testing.T) {
+	t.Parallel()
+	l := &limiter{}
+	x, err := index.Open(t.Context(), t.TempDir(), index.Discard(), index.WithParsing(l))
+	if err != nil {
+		t.Fatalf("Open: got error %v, want nil", err)
+	}
+	t.Cleanup(x.Close)
+	err = x.Build(t.Context(), "c1", changes(fleet))
+	if err != nil {
+		t.Fatalf("Build: got error %v, want nil", err)
+	}
+	added := "# Added\n"
+	err = x.Apply(t.Context(), "c2", []index.Change{{Path: "added.md", Version: version(added), Content: []byte(added)}})
+	if err != nil {
+		t.Fatalf("Apply: got error %v, want nil", err)
+	}
+	var want int64
+	for _, content := range fleet {
+		want += int64(len(content))
+	}
+	want += int64(len(added))
+	if l.acquire != want || l.held != 0 {
+		t.Errorf("got %d bytes acquired, %d still held; want %d, 0", l.acquire, l.held, want)
+	}
+}
+
+// A parse that can't start, because the context ended while it waited, fails the build instead of
+// indexing the file as broken.
+func TestParsingWaitFailsBuild(t *testing.T) {
+	t.Parallel()
+	x, err := index.Open(t.Context(), t.TempDir(), index.Discard(), index.WithParsing(refusing{}))
+	if err != nil {
+		t.Fatalf("Open: got error %v, want nil", err)
+	}
+	t.Cleanup(x.Close)
+	err = x.Build(t.Context(), "c1", changes(fleet))
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Build: got error %v, want context.Canceled", err)
+	}
+}
+
+type refusing struct{}
+
+func (refusing) Acquire(context.Context, int64) error { return context.Canceled }
+func (refusing) Release(int64)                        {}

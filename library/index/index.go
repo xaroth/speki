@@ -15,6 +15,10 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+
+	"golang.org/x/sync/semaphore"
+
+	"github.com/xaroth/speki/document"
 )
 
 // Index is one vault's search index. A full build writes a new generation (a new file); incremental
@@ -23,6 +27,7 @@ import (
 type Index struct {
 	dir     string
 	logger  *slog.Logger
+	parsing Limiter
 	current atomic.Pointer[generation]
 
 	vocabMu      sync.Mutex // guards vocabPending
@@ -38,18 +43,41 @@ type Index struct {
 	closeOnce  sync.Once
 }
 
+// Limiter bounds the bytes of markdown being parsed at once. goldmark keeps up to a few hundred bytes of
+// heap per byte of some input, so parsing many large files at once could run out of memory.
+type Limiter interface {
+	Acquire(ctx context.Context, n int64) error
+	Release(n int64)
+}
+
+// DefaultParsing is the bytes of markdown parsed at once when Open gets no Limiter: one file at the size
+// limit, which can peak near 600 MB, or many small ones.
+const DefaultParsing = document.MaxSize
+
+// Option configures Open.
+type Option func(*Index)
+
+// WithParsing shares l between indexes, so the bound holds for all of them together. l must allow at
+// least document.MaxSize bytes.
+func WithParsing(l Limiter) Option {
+	return func(x *Index) { x.parsing = l }
+}
+
 // ErrClosed is returned by an index that has been closed.
 var ErrClosed = errors.New("index is closed")
 
 // Open opens the newest usable generation in dir, creating dir when needed, and deletes every other
 // generation file, including leftovers of interrupted builds. When there's no usable generation the index
 // is empty and Commit returns "".
-func Open(ctx context.Context, dir string, logger *slog.Logger) (*Index, error) {
+func Open(ctx context.Context, dir string, logger *slog.Logger, opts ...Option) (*Index, error) {
 	err := os.MkdirAll(dir, 0o755)
 	if err != nil {
 		return nil, fmt.Errorf("index dir: %w", err)
 	}
-	x := &Index{dir: dir, logger: logger}
+	x := &Index{dir: dir, logger: logger, parsing: semaphore.NewWeighted(DefaultParsing)}
+	for _, o := range opts {
+		o(x)
+	}
 	x.ctx, x.cancel = context.WithCancel(context.WithoutCancel(ctx))
 
 	gens, err := generationsIn(dir)

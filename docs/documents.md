@@ -151,8 +151,9 @@ frontmatter it wouldn't accept. So reading is lenient:
 
 Each problem becomes a warning that `read` returns. The document is still indexed and searchable.
 
-Only two problems make a file unusable: it isn't UTF-8, or its frontmatter block is over 64 KiB. Such a
-file is indexed as broken. It's listed with status `broken`, isn't searchable, and can't be read or changed
+Only three problems make a file unusable: it isn't UTF-8, its frontmatter block is over 64 KiB, or its
+markdown is too complex to parse (see [security.md](security.md#hostile-input-to-the-indexer)). Such a file
+is indexed as broken. It's listed with status `broken`, isn't searchable, and can't be read or changed
 through speki, only deleted ([tools/delete.md](tools/delete.md)).
 
 ## What a change may do

@@ -217,6 +217,26 @@ is a GitHub task. GitHub's push protection applies to speki's commits, and speki
   logs and on the status page. Single files over 1 MiB are skipped.
 - Frontmatter size is checked before parsing, and YAML anchors and aliases are refused, which rules out
   "billion laughs" input.
+- The markdown parser is quadratic on some input, such as `[a](` repeated. Writes over 1 MiB are refused
+  before parsing. Parsing is bounded by limits that depend on the content only, so every instance agrees:
+  - The bytes and lines the inline parsers scan are metered. Past 320 per byte of the body (under a
+    second of parsing), the file is too complex: it's indexed as broken and a write is refused. Prose,
+    tables and link lists use under 1 per byte; a paragraph of thousands of lines with a bracket on each,
+    such as pasted logs, uses a few hundred.
+  - Tables may have one cell per byte of the body, plus 65,536. Every row counts the header's full width,
+    however few cells it holds, since goldmark pads each row to it; a wide header over short rows would
+    otherwise make millions of cells from a few KB.
+  - Past 1,000 emphasis or strikethrough delimiters in one block, the rest are plain text.
+  - Link reference definitions are taken in windows of 1,024 lines.
+
+  A time limit backs these up for input they don't cover yet: 2 seconds for a write, 10 seconds when
+  indexing. Within the limits above a 1 MiB document parses in under a second on an idle machine.
+  Hitting the limit while indexing marks the file broken until it changes; a write that hits it gets
+  `timeout` and can be retried.
+- Parsing can hold a few hundred bytes of memory per byte of markdown (about 600 MB at most for 1 MiB).
+  Index builds and updates across all vaults parse at most 1 MiB of markdown at once, so many large files
+  being indexed together can't run out of memory. Writes and reads through speki parse outside that
+  limit, one or two documents per request.
 - Vaults are cloned shallow, without LFS and submodules. Credentials go in a header, never in the URL, so
   they can't end up in an error message.
 - Commit messages and client names are cut to one line of printable characters, so they can't add

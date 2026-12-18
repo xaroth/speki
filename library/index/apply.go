@@ -6,6 +6,7 @@ package index
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -42,7 +43,7 @@ func (x *Index) Apply(ctx context.Context, commit string, changes []Change) erro
 	defer func() { _ = tx.Rollback() }()
 
 	for _, c := range changes {
-		err = applyOne(ctx, tx, c, x.logger)
+		err = applyOne(ctx, tx, c, x.parsing, x.logger)
 		if err != nil {
 			return fmt.Errorf("apply %s: %w", c.Path, err)
 		}
@@ -61,11 +62,14 @@ func (x *Index) Apply(ctx context.Context, commit string, changes []Change) erro
 }
 
 // applyOne replaces one document inside a savepoint, so a failure leaves nothing half-written.
-func applyOne(ctx context.Context, tx *sql.Tx, c Change, logger *slog.Logger) error {
+func applyOne(ctx context.Context, tx *sql.Tx, c Change, parsing Limiter, logger *slog.Logger) error {
 	var r row
 	if c.Version != "" {
 		var perr error
-		r, perr = rowOf(c)
+		r, perr = parseRow(ctx, parsing, c)
+		if errors.Is(perr, errNotParsed) {
+			return perr
+		}
 		if perr != nil {
 			logger.WarnContext(ctx, "indexing an unusable file as broken", "path", c.Path, "err", perr)
 		}

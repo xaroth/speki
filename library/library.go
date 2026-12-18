@@ -23,6 +23,7 @@ import (
 
 	"github.com/xaroth/speki/gh"
 	"github.com/xaroth/speki/library/gitsync"
+	"github.com/xaroth/speki/library/index"
 	"github.com/xaroth/speki/vault"
 )
 
@@ -63,6 +64,7 @@ type Library struct {
 	vaults map[int64]*Vault
 
 	opening    *semaphore.Weighted // limits concurrent clones and builds
+	parsing    *semaphore.Weighted // bytes of markdown parsed at once, across every vault's index
 	background sync.WaitGroup
 	closed     atomic.Bool
 	publishMu  sync.Mutex // one publish at a time
@@ -100,6 +102,7 @@ func New(github githubAPI, opts Options, logger *slog.Logger) *Library {
 		rename:   os.Rename,
 		vaults:   make(map[int64]*Vault),
 		opening:  semaphore.NewWeighted(int64(opts.Opening)),
+		parsing:  semaphore.NewWeighted(index.DefaultParsing),
 		changed:  make(chan struct{}),
 
 		skillBuilds: semaphore.NewWeighted(int64(opts.Opening)),

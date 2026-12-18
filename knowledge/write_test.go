@@ -14,6 +14,9 @@ import (
 	"github.com/xaroth/speki/vault"
 )
 
+// wideTable is refused as too complex at once: goldmark would pad 200 rows to 2,000 columns.
+var wideTable = strings.Repeat("|h", 2000) + "|\n" + strings.Repeat("|-", 2000) + "|\n" + strings.Repeat("|x\n", 200)
+
 func TestChanges(t *testing.T) {
 	t.Parallel()
 	const dated = "created: " + nowStamp + "\nupdated: " + nowStamp + "\n"
@@ -299,6 +302,10 @@ func TestChangeRejects(t *testing.T) {
 		{name: "content that doesn't parse", req: write("new.md", "---\ntitle: [\n---\n# A\n"), code: knowledge.CodeInvalid},
 		{name: "content that fails the checks", req: write("new.md", "---\ntitle: A\nstatus: wip\n---\n"), code: knowledge.CodeInvalid},
 		{name: "content too large", req: write("new.md", "# A\n"+strings.Repeat("x", 1<<20)), code: knowledge.CodeTooLarge},
+		// Refused before parsing: parsing this would take minutes.
+		{name: "content too large and slow to parse", req: write("new.md", strings.Repeat("[a](", 1<<19)), code: knowledge.CodeTooLarge},
+		// A table cap, which refuses before any real work: a meter cap needs seconds of work under -race.
+		{name: "content too complex to parse", req: write("new.md", "# A\n\n"+wideTable), code: knowledge.CodeInvalid, wantMessage: "too complex"},
 		{name: "replace a stale version", req: knowledge.WriteRequest{Vault: "ours/kb", Path: "README.md", Version: "0000", Content: "# Stale\n"}, code: knowledge.CodeConflict, wantVersion: blobID(readme)},
 		{name: "replace a missing document", req: knowledge.WriteRequest{Vault: "ours/kb", Path: "gone.md", Version: "0000", Content: "# Gone\n"}, code: knowledge.CodeNotFound},
 

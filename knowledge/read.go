@@ -104,6 +104,8 @@ func (b *Base) Read(ctx context.Context, g *access.Grant, req ReadRequest) (Page
 			} else {
 				p.Warnings = append(p.Warnings, "the outline is left out: it leaves too little room for content")
 			}
+		} else if errors.Is(err, document.ErrTooSlow) {
+			p.Warnings = append(p.Warnings, "the outline is left out: parsing the document took too long")
 		}
 	}
 	budget = max(budget-warningsSize(p.Warnings), minReadContent)
