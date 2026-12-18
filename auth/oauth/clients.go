@@ -93,7 +93,7 @@ func (r *clientResolver) resolve(ctx context.Context, clientID string) (client, 
 
 func (r *clientResolver) metadataClient(ctx context.Context, clientID string) (client, error) {
 	u, err := url.Parse(clientID)
-	if err != nil || !metadataURLAllowed(u, r.hosts) {
+	if err != nil || !metadataURLAllowed(clientID, r.hosts) {
 		return client{}, fmt.Errorf("%w: metadata documents are only accepted under %s, without a query", errUnknownClient, strings.Join(r.hosts, ", "))
 	}
 	now := r.now()
@@ -268,12 +268,17 @@ func isLoopback(u string) bool {
 	return false
 }
 
-// metadataURLAllowed reports whether u may name a client metadata document: https on port 443, no query
-// or fragment, and under one of allowed, each a host optionally followed by a path prefix. A prefix
-// matches whole path segments, and dot segments are refused so a path can't climb out of its prefix.
-func metadataURLAllowed(u *url.URL, allowed []string) bool {
-	if u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.Port() != "" || u.RawQuery != "" || u.ForceQuery ||
-		u.Fragment != "" || strings.Contains(u.Path, "\\") {
+// metadataURLAllowed reports whether rawURL may name a client metadata document: https on port 443, no
+// query or fragment, and under one of allowed, each a host optionally followed by a path prefix. A prefix
+// matches whole path segments. Escapes, ';' and dot segments are refused: the prefix is checked on the
+// decoded path but the raw URL is fetched, and servers differ in how they read those.
+func metadataURLAllowed(rawURL string, allowed []string) bool {
+	if strings.ContainsAny(rawURL, "%;#\\") {
+		return false
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.Host != u.Hostname() ||
+		u.RawQuery != "" || u.ForceQuery {
 		return false
 	}
 	for seg := range strings.SplitSeq(u.Path, "/") {

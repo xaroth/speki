@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"syscall"
 	"time"
 )
@@ -39,8 +38,7 @@ func newMetadataFetcher(hosts []string, rt http.RoundTripper) func(ctx context.C
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return func(ctx context.Context, rawURL string) ([]byte, error) {
-		u, err := url.Parse(rawURL)
-		if err != nil || !metadataURLAllowed(u, hosts) {
+		if !metadataURLAllowed(rawURL, hosts) {
 			return nil, errors.New("not an allowed metadata URL")
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)

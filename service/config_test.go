@@ -105,11 +105,11 @@ func TestNew(t *testing.T) {
 		{
 			name: "bad metadata hosts",
 			cfg: with(func(c *service.Config) {
-				c.Auth.ClientMetadataHosts = []string{"https://claude.ai", "Claude.ai", "claude.ai.", "claude.ai/oauth/../x", "claude.ai/oauth?x"}
+				c.Auth.ClientMetadataHosts = []string{"https://claude.ai", "Claude.ai", "claude.ai.", "claude.ai/oauth/../x", "claude.ai/oauth?x", "claude.ai/oauth;x"}
 			}),
 			want: []string{
 				"client_metadata_hosts: \"https://claude.ai\"", "\"Claude.ai\"", "\"claude.ai.\"", "\"claude.ai/oauth/../x\"",
-				"\"claude.ai/oauth?x\"",
+				"\"claude.ai/oauth?x\"", "\"claude.ai/oauth;x\"",
 			},
 		},
 		{

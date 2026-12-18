@@ -391,7 +391,7 @@ func secureScheme(u *url.URL) bool {
 func metadataHost(h string) bool {
 	host, path, _ := strings.Cut(h, "/")
 	if host == "" || strings.ContainsAny(host, ":@ ") || host != strings.ToLower(host) || strings.HasSuffix(host, ".") ||
-		strings.ContainsAny(path, "?#%\\ ") {
+		strings.ContainsAny(path, "?#%;\\ ") {
 		return false
 	}
 	for seg := range strings.SplitSeq(path, "/") {

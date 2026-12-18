@@ -56,9 +56,9 @@ the client ID speki hands out is the sealed registration itself.
 Without this split, someone could register a client called "Claude Code" with their own redirect URI, mail a
 user the sign-in link, and receive a read-write code when the user clicks continue.
 
-Fetching a metadata document only goes to allow-listed hosts and paths on port 443, refuses dot segments in
-the path and private and internal addresses after DNS resolution, follows no redirects, and reads at most
-64 KiB of `application/json` in 5 seconds. Documents are cached for 10 minutes and refreshed in the
+Fetching a metadata document only goes to allow-listed hosts and paths on port 443, refuses escapes, `;` and dot
+segments in the path and private and internal addresses after DNS resolution, follows no redirects, and
+reads at most 64 KiB of `application/json` in 5 seconds. Documents are cached for 10 minutes and refreshed in the
 background.
 
 ### The details that make it safe
