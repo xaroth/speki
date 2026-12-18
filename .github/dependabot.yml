@@ -10,6 +10,16 @@ updates:
       github-actions:
         patterns: ['*']
 
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(deps)
+    groups:
+      gomod:
+        patterns: ['*']
+
   # Dockerfile base images, pinned by digest: a moved tag gets a pull request.
   - package-ecosystem: docker
     directory: /
