@@ -148,7 +148,11 @@ See [access.md](access.md#tokens).
 - Cross-origin browser requests to `/mcp` are rejected, as the MCP spec asks.
 - Issuer, resource and metadata URLs come from `public_url`, never from `Host` or `X-Forwarded-*` headers.
 - TLS terminates in front of speki. Metrics and the status page are on a separate internal port that the
-  public server never answers for.
+  public server never answers for. It listens on every interface by default, for scraping over a container
+  network, and `/status` names every vault: outside a container, bind `metrics_listen` to loopback or firewall
+  it ([operating.md](operating.md#endpoints)).
+- Speki refuses `public_url`, `github.api_url`, `github.git_url` and `github.oauth_url` without `https`,
+  except on a loopback host, so tokens and the client secret never cross the network in the clear.
 - Requests to `/mcp` are rate limited per user (10 a second, bursts of 30), by each instance on its own.
 
 ## Stale data

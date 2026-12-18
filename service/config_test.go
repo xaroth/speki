@@ -56,6 +56,43 @@ func TestNew(t *testing.T) {
 			want: []string{"https"},
 		},
 		{
+			name: "plain http GitHub URLs",
+			cfg: with(func(c *service.Config) {
+				c.GitHub.APIURL, c.GitHub.GitURL, c.GitHub.OAuthURL = "http://ghe.example.com/api/v3", "http://ghe.example.com", "http://ghe.example.com"
+			}),
+			want: []string{"github.api_url", "github.git_url", "github.oauth_url", "must be https"},
+		},
+		{
+			name: "GitHub URLs that aren't URLs",
+			cfg: with(func(c *service.Config) {
+				c.GitHub.APIURL, c.GitHub.GitURL, c.GitHub.OAuthURL = "api.github.com", "relative/path", "https://user:pw@github.com"
+			}),
+			want: []string{"github.api_url", "github.git_url", "github.oauth_url", "isn't a plain URL"},
+		},
+		{
+			name: "https and loopback GitHub URLs",
+			cfg: with(func(c *service.Config) {
+				c.GitHub.APIURL, c.GitHub.OAuthURL = "https://ghe.example.com/api/v3", "http://[::1]:8000"
+			}),
+		},
+		{
+			name: "loopback look-alikes",
+			cfg: with(func(c *service.Config) {
+				c.GitHub.APIURL, c.GitHub.GitURL, c.GitHub.OAuthURL = "http://127.0.0.1@evil.com", "//evil.com/x", "http://localhost.evil.com"
+			}),
+			want: []string{"github.api_url", "github.git_url", "github.oauth_url"},
+		},
+		{
+			name: "loopback in upper case and IPv6",
+			cfg: with(func(c *service.Config) {
+				c.GitHub.APIURL, c.GitHub.GitURL, c.GitHub.OAuthURL = "http://LOCALHOST:8000", "http://[::1]:8000", "http://127.0.0.2"
+			}),
+		},
+		{
+			name: "plain http loopback public URL",
+			cfg:  with(func(c *service.Config) { c.PublicURL = "http://127.0.0.1:8080" }),
+		},
+		{
 			name: "bad single key",
 			cfg:  with(func(c *service.Config) { c.Auth.Keys, c.Auth.Key = "", "c2hvcnQ=" }),
 			want: []string{"auth.key:", "at least 32"},
