@@ -2,8 +2,20 @@ package seal
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
+
+// A steady rate of invalid values means instances with different keyrings share a Redis, so each one's
+// answers are misses for the others and every miss costs a GitHub call.
+var unopened = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "speki_cache_unopened_total",
+	Help: "Values in the shared store that didn't open and read as misses, by purpose and reason: invalid (not sealed by this keyring for this purpose, or tampered), expired, or moved (sealed under another key).",
+}, []string{"purpose", "reason"})
 
 // kv is a store whose values a Store seals.
 type kv interface {
@@ -13,7 +25,7 @@ type kv interface {
 	Release(ctx context.Context, key string, value []byte) error
 }
 
-// Store seals what Set stores and opens what Get returns, so whoever can write to the store underneath
+// Store seals the JSON values Set stores and opens what Get returns, so whoever can write to the store underneath
 // can't forge or move values. A value that doesn't open, was stored under another key, or has expired
 // reads as missing, so values sealed with a key since removed from the keyring are cache misses. SetNX and
 // Release pass through: they hold lock owners, which aren't trusted.
@@ -29,8 +41,8 @@ func NewStore(next kv, keys *Keyring, p Purpose) *Store {
 }
 
 type stored struct {
-	Key   string `json:"k"`
-	Value []byte `json:"v"`
+	Key   string          `json:"k"`
+	Value json.RawMessage `json:"v"`
 }
 
 // Get returns the value of key, and whether there is one that opens.
@@ -40,18 +52,32 @@ func (s *Store) Get(ctx context.Context, key string) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	var v stored
-	if !s.open(raw, &v) || v.Key != key {
+	if !s.open(raw, &v) {
+		return nil, false, nil
+	}
+	if v.Key != key {
+		unopened.WithLabelValues(string(s.purpose), "moved").Inc()
 		return nil, false, nil
 	}
 	return v.Value, true, nil
 }
 
-// open reports whether raw opens into v. Whatever the reason it doesn't, the value is a miss.
+// open reports whether raw opens into v, and counts it when it doesn't. Whatever the reason, the value is a
+// miss.
 func (s *Store) open(raw []byte, v *stored) bool {
-	return s.keys.Open(s.purpose, string(raw), v) == nil
+	err := s.keys.Open(s.purpose, string(raw), v)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, ErrExpired):
+		unopened.WithLabelValues(string(s.purpose), "expired").Inc()
+	default:
+		unopened.WithLabelValues(string(s.purpose), "invalid").Inc()
+	}
+	return false
 }
 
-// Set seals value under key, valid for ttl.
+// Set seals value, which must be JSON, under key, valid for ttl.
 func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
 	sealed, err := s.keys.Seal(s.purpose, stored{Key: key, Value: value}, s.keys.now().Add(ttl))
 	if err != nil {

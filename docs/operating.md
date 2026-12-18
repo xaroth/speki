@@ -228,6 +228,7 @@ with names like `token`, `code`, `content` or `sql` are redacted.
 | `speki_tool_duration_seconds` | histogram | `tool` |
 | `speki_skill_requests_total` | counter | `method` (`skills/list`, `skills/get`, `resources/read`), `outcome` (`ok`, `not_found`, `invalid`, `timeout`, `canceled`, `unavailable`) |
 | `speki_skill_md_fetches_total` | counter | `SKILL.md` reads: host loads, verification and refetches, not model invocations |
+| `speki_cache_unopened_total` | counter | `purpose` (`access-cache`, `github-cache`), `reason` (`invalid`: not sealed with this keyring, or tampered; `expired`; `moved`: sealed under another key). Values in Redis that read as misses. A steady `invalid` rate means instances with different keyrings share one Redis, and each miss costs a GitHub call |
 | `speki_github_requests_total` | counter | `kind` (app, installation, user, oauth), `status` (the HTTP status, or `error` when no answer came) |
 | `speki_github_shared_reads_total` | counter | `call` (installations, repositories, branch_head), `result` (`hit`: another instance's answer; `fetched`: asked GitHub and shared; `stale`: another instance was asking, so an older answer was used; `direct`: nothing to share, asked GitHub). Only with Redis |
 | `speki_github_rate_remaining` | gauge | `kind`. For installations, the lowest across installations heard from recently |

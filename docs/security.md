@@ -160,8 +160,13 @@ trust.
 - Not sealed: used-code markers, refresh locks, and change notices. A writer to Redis can delete a used-code
   marker and so let an authorization code be used twice within its lifetime, hold locks to block refreshes,
   or send notices that make instances sync early. Notices carry no content: a sync reads from GitHub.
-- A writer to Redis can replay an older sealed answer under the same key until it expires, which is at most
-  the cache's time to live: 5 minutes for access, about an hour for shared GitHub answers.
+- A writer to Redis can replay an older sealed answer under the same key until its sealed expiry, plus the
+  minute of clock skew speki allows: 6 minutes for access; for shared GitHub answers, an hour or twice the
+  poll or discovery interval, whichever is longer, plus a minute. Holding an answer's `:lock` key makes
+  every instance use the stored answer as stale instead of asking GitHub, so a replayed answer is served
+  poll after poll for that whole window.
+- Values that don't open are counted in `speki_cache_unopened_total`
+  ([operating.md](operating.md#metrics)), so tampering, or instances with different keyrings, show up.
 - Anyone who can delete keys or stop Redis can deny service. See
   [operating.md](operating.md#one-instance-or-several) for what fails without it.
 

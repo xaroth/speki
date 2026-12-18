@@ -73,7 +73,7 @@ func TestStore(t *testing.T) {
 	sealed, _, _ := kv.Get(ctx, "one")
 	tampered := []byte(string(sealed))
 	tampered[len(tampered)-3] ^= 1
-	otherPurpose, err := k.Seal(seal.PurposeGitHubCache, map[string]any{"k": "one", "v": []byte("x")}, time.Time{})
+	otherPurpose, err := k.Seal(seal.PurposeGitHubCache, map[string]any{"k": "two", "v": 1}, time.Time{})
 	if err != nil {
 		t.Fatalf("Seal: %v", err)
 	}
@@ -101,6 +101,10 @@ func TestStore(t *testing.T) {
 		t.Errorf("with the old key still listed: got %v, %v; want a hit", ok, err)
 	}
 
+	if err := s.Set(ctx, "three", []byte("not json"), time.Minute); err == nil {
+		t.Errorf("Set of a value that isn't JSON: got nil error")
+	}
+
 	// Locks pass through.
 	if ok, err := s.SetNX(ctx, "lock", []byte("me"), time.Minute); !ok || err != nil {
 		t.Fatalf("SetNX: %v, %v", ok, err)
@@ -122,7 +126,7 @@ func TestStoreExpires(t *testing.T) {
 		ctx := t.Context()
 		kv := newMapKV()
 		s := seal.NewStore(kv, newKeyring(t, keyFile("a", newSecret(t))), seal.PurposeAccessCache)
-		if err := s.Set(ctx, "one", []byte("x"), 5*time.Minute); err != nil {
+		if err := s.Set(ctx, "one", []byte("1"), 5*time.Minute); err != nil {
 			t.Fatalf("Set: %v", err)
 		}
 		// Past the TTL and the keyring's clock skew, though the store underneath still has the value.
